@@ -1,0 +1,12 @@
+{
+  "name": "escritorio-agentes",
+  "owner": { "name": "Escritório de Agentes" },
+  "plugins": [
+    {
+      "name": "escritorio-agentes",
+      "source": "./plugin",
+      "author": { "name": "victorciurlini" },
+      "description": "Botão e comando /escritorio; ponte sessão <-> servidor local do escritório 3D (eventos, perguntas, instruções)"
+    }
+  ]
+}

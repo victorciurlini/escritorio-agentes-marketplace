@@ -1,0 +1,58 @@
+Escritório de Agentes 3D
+Copyright (c) 2026 victorciurlini (licença MIT, ver LICENSE)
+
+Este produto inclui código de terceiros, listado abaixo.
+
+--------------------------------------------------------------------------------
+Three.js r160 (0.160.0)
+--------------------------------------------------------------------------------
+Projeto:   https://threejs.org  (https://github.com/mrdoob/three.js)
+Licença:   MIT
+Copyright: Copyright © 2010-2023 three.js authors
+Origem:    pacote oficial do npm `three@0.160.0` (npm pack three@0.160.0),
+           integridade verificada contra o registro do npm:
+           sha512-DLU8lc0zNIPkM7rH5/e1Ks1Z8tWCGRq6g8mPowdDJpw1CFBJMU7UoJjC6PefXW7z//SSl0b2+GCw14LB+uDhng==
+           shasum cd1e4dbd01aee0719280a9086d75545db52b7a8f
+
+Arquivos incluídos sem modificação em vendor/three-0.160.0/ e embutidos no
+HTML único (dist/escritorio-agentes.html, plugin/office/escritorio-agentes.html)
+pelo build.mjs:
+  - build/three.module.min.js
+  - examples/jsm/controls/OrbitControls.js
+  - examples/jsm/renderers/CSS2DRenderer.js
+  - examples/jsm/utils/BufferGeometryUtils.js
+  - LICENSE
+
+O build.mjs só troca as declarações import/export desses módulos por escopos
+locais; o código do Three.js não é alterado.
+
+Texto da licença do Three.js:
+
+The MIT License
+
+Copyright © 2010-2023 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+--------------------------------------------------------------------------------
+Outros componentes
+--------------------------------------------------------------------------------
+Nenhum outro código de terceiros é empacotado: o servidor (server/, plugin/server/)
+usa só módulos nativos do Node.js, sem dependências npm, e os perfis
+plugin/agents/office-*.md são de autoria própria.
