@@ -16,7 +16,12 @@ Requer o Claude Code 2.1.275 ou mais novo e o Node.js 18 ou mais novo no PATH (h
 | `/escritorio lt` | Abre sem promover; a sessão volta a LT e o projeto guarda a preferência. |
 | `/escritorio gp` | Promove de novo e apaga a preferência. |
 | `/escritorio po` | Abre o escritório e marca a sessão como PO (Product Owner), sem mexer na preferência do `lt`. |
+| `/escritorio link` | Só mostra um endereço de uso único (10 min) para abrir à mão, sem abrir o navegador nem promover a GP. |
 | `/card <N>` | Vincula a sessão ao card N do Kanban (`/card 0` desvincula). |
+
+## Sem navegador (WSL, Linux sem desktop)
+
+Se o plugin não consegue abrir o navegador, o `/escritorio` mostra um endereço `http://127.0.0.1:<porta>/abrir/...` na resposta (a porta é a sua; sem configuração, 37821) (vale uma vez, por 10 min). Copie e abra no navegador. Se expirar, rode `/escritorio link` para gerar outro (ele não abre nada, só mostra o endereço). No WSL, instalar o `wslu` (que traz o `wslview`) é opcional e faz o navegador do Windows abrir sozinho.
 
 ## Quem abre o escritório vira o Gerente de Projeto
 
@@ -39,7 +44,7 @@ Parâmetros: `pergunta`, `opcoes`, `header`, `prazoSegundos`. Qualquer agente po
 
 ### `PedirDecisao`
 
-Parâmetros: `pergunta`, `opcoes` (de 2 a 4, com descrição), `recomendada`, `contexto`, `prazoSegundos`. É a forma de o Gerente de Projeto e dos LTs pedirem uma decisão: aparece na sala de vidro e no chat, e vale a primeira resposta (prazo padrão de 15 minutos).
+Parâmetros: `pergunta`, `opcoes` (de 2 a 4, com descrição), `recomendada`, `contexto`, `prazoSegundos`. É a forma de o Gerente de Projeto e dos LTs pedirem uma decisão: aparece na sala de vidro e no chat, e vale a primeira resposta (prazo padrão de 15 minutos). No terminal, a pergunta e a decisão aparecem num painel do plugin (botões e campo de texto livre) que fecha sozinho quando o escritório responde, desde que o terminal tenha 144 colunas ou mais; mais estreito, no Desktop e nas demais superfícies segue o seletor nativo (que não fecha sozinho, limitação do host).
 
 ### "Esperando o usuário"
 

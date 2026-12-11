@@ -648,6 +648,27 @@ export function raceAsk<T>(native: Promise<T>, remote: Promise<Answers | null | 
   })
 }
 
+// V1-61 (#270): no terminal puro o `$.ui.ask` não aceita cancelamento, então o seletor nativo ficaria aberto
+// depois que o escritório responde. Só nesse caso (superfícies exatamente ['terminal']) usamos um painel do plugin,
+// que o código fecha. Desktop, remotas, várias superfícies, lista vazia (-p) ou erro na leitura seguem no `$.ui.ask`.
+export function usaPainelNoTerminal(surfaces: unknown): boolean {
+  return Array.isArray(surfaces) && surfaces.length === 1 && surfaces[0] === 'terminal'
+}
+
+export const PAINEL_ASK_PREFIXO = 'escritorio-ask-'
+// Id do painel: letras, dígitos, `_` e `-` (até 64); único por chamada (sub-agentes perguntam em paralelo).
+export function idPainelAsk(seq: number, agora: number): string {
+  return `${PAINEL_ASK_PREFIXO}${agora.toString(36)}-${seq}`
+}
+export const ehPainelAsk = (id: unknown): id is string => typeof id === 'string' && id.startsWith(PAINEL_ASK_PREFIXO)
+
+// Linhas pedidas ao painel: pergunta, contexto, uma por opção (mais a descrição), campo de texto e rodapé.
+export function linhasDoPainel(pergunta: string, contexto: string | undefined, opcoes: { rotulo: string; descricao?: string }[]): number {
+  const quebra = (t: string) => Math.max(1, Math.ceil(t.length / 70))
+  const n = quebra(pergunta) + (contexto ? quebra(contexto) + 1 : 0) + opcoes.reduce((a, o) => a + 1 + (o.descricao ? 1 : 0), 0)
+  return Math.min(22, n + 4)
+}
+
 // Texto devolvido ao sub-agente.
 export function respostaTexto(p: Pergunta, o: AskOutcome<string>): string {
   if (o.from === 'chat') return `Resposta do usuário (no chat): ${o.value}`
@@ -1151,14 +1172,16 @@ export function promptSource(origin: { kind?: string; name?: string } | null | u
 // V1-16 (#173): quem abre o escritório vira o Gerente de Projeto (GP).
 // ---------------------------------------------------------------------------
 
-export type GpModo = 'abrir' | 'lt' | 'gp' | 'po'
+export type GpModo = 'abrir' | 'lt' | 'gp' | 'po' | 'link'
 // Argumento do /escritorio: vazio abre (e promove, salvo preferência); `lt` abre sem promover e rebaixa; `gp` força a promoção;
 // `po` (V1-47, #224) abre e marca a sessão como Product Owner (sem gravar a preferência `semGp`, que é do `lt`).
+// `link` (#269) só gera um endereço de uso único para abrir à mão (WSL, Linux sem desktop): não abre nada nem promove a GP.
 export function parseGpArg(args: string): GpModo {
   const a = String(args ?? '').trim().toLowerCase()
   if (a === 'lt') return 'lt'
   if (a === 'gp') return 'gp'
   if (a === 'po') return 'po'
+  if (a === 'link') return 'link'
   return 'abrir'
 }
 
@@ -1750,4 +1773,77 @@ export function linhaCacheRenovado(d: CacheRenovado): string {
   }
   if (d.motivo === 'sem-fork') return 'Este app não oferece o fork do modelo: o cache aquecido fica desligado nesta sessão.'
   return 'Não consegui renovar o cache do prompt' + (d.reason ? ' (' + d.reason + ')' : '') + '. Avisarei só esta vez.'
+}
+
+
+// ---------------------------------------------------------------------------
+// #269: abrir o escritório sem navegador acessível ao plugin (WSL, Linux sem xdg-open).
+// Funções puras: a escolha dos abridores e os textos. Nenhum texto daqui leva o token; a URL de ticket não o contém.
+// ---------------------------------------------------------------------------
+
+// WSL: `WSL_DISTRO_NAME` preenchido ou `/proc/version` com "microsoft" (sem diferenciar maiúsculas).
+export function ehWsl(envDistro: string | null | undefined, procVersion: string | null | undefined): boolean {
+  if (String(envDistro ?? '').trim() !== '') return true
+  return /microsoft/i.test(String(procVersion ?? ''))
+}
+
+export type AlvoAbrir = { arquivo: string; url?: string }
+
+// Lista ordenada de argv a tentar para abrir o alvo. `arquivo` é o lançador local; `url` (só no WSL) é o endereço de ticket.
+export function abridores(plataforma: string, wsl: boolean, alvo: AlvoAbrir): string[][] {
+  if (plataforma === 'windows') return [['explorer.exe', alvo.arquivo.replace(/\//g, '\\')]]
+  if (plataforma === 'macos') return [['open', alvo.arquivo]]
+  if (!wsl) return [['xdg-open', alvo.arquivo]]
+  if (alvo.url) {
+    const u = alvo.url
+    return [
+      ['wslview', u],
+      ['cmd.exe', '/c', 'start', u],
+      ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', `Start-Process '${u}'`],
+      ['xdg-open', u],
+    ]
+  }
+  return [['wslview', alvo.arquivo], ['xdg-open', alvo.arquivo]]
+}
+
+// Motivo curto (sem argv, sem token) de nenhum abridor ter funcionado: cita só os programas tentados.
+export function motivoSemAbridor(tentativas: string[][]): string {
+  const nomes: string[] = []
+  for (const a of tentativas) if (a[0] && !nomes.includes(a[0])) nomes.push(a[0])
+  if (!nomes.length) return 'nenhum abridor disponível'
+  return `nenhum abridor disponível (${nomes.join(', ')} não funcionou)`
+}
+
+export const TOAST_SEM_NAVEGADOR_AO_VIVO = 'Não consegui abrir o navegador; o endereço está na resposta do comando'
+export const TOAST_SEM_NAVEGADOR_DEMO = 'Não consegui abrir o navegador; o caminho do arquivo está na resposta do comando'
+export const TEXTO_WSL_ABRIU = 'Se o navegador não abriu, rode /escritorio link e abra o endereço à mão.'
+
+export function textoLink(url: string): string {
+  return `Abra este endereço no navegador (vale uma vez, por 10 min): ${url}`
+}
+
+// Nada abriu no modo ao vivo e o servidor deu um ticket novo.
+export function textoFalhaAoVivo(url: string): string {
+  return `Não consegui abrir o navegador automaticamente. Abra este endereço no navegador (vale uma vez, por 10 min): ${url}. Se expirar, rode /escritorio link para gerar outro.`
+}
+
+// Nada abriu e nem o ticket saiu (servidor antigo ou sem token).
+export function textoSemTicket(): string {
+  return 'Não consegui abrir o navegador automaticamente e o servidor não gerou um endereço de uso único. Atualize o plugin e reinicie o servidor do escritório; depois rode /escritorio link e abra o endereço no navegador.'
+}
+
+export function textoLinkIndisponivel(): string {
+  return 'Não consegui gerar o endereço: o servidor do escritório está fora do ar ou é uma versão antiga. Atualize o plugin, reinicie o servidor e rode /escritorio link de novo.'
+}
+
+// Caminho do Windows para um arquivo dentro do WSL: \\wsl.localhost\<distro>\home\...
+export function caminhoWslParaWindows(distro: string, arquivo: string): string {
+  return `\\\\wsl.localhost\\${distro}${arquivo.replace(/\//g, '\\')}`
+}
+
+// Demo (sem servidor) e nenhum abridor funcionou: mostra onde está o arquivo (sem token: o Demo não tem).
+export function textoFalhaDemo(arquivo: string, motivo: string, wsl: boolean, distro?: string): string {
+  const base = `Não consegui abrir o navegador (${motivo}). Abra o arquivo à mão: ${arquivo}`
+  if (wsl && distro) return `${base} (no Windows: ${caminhoWslParaWindows(distro, arquivo)})`
+  return base
 }

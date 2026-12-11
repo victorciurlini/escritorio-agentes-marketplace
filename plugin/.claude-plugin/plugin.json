@@ -1,6 +1,6 @@
 {
   "name": "escritorio-agentes",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Botão e comando /escritorio; ponte sessão <-> servidor local do escritório (eventos, perguntas, instruções)",
   "author": { "name": "victorciurlini" },
   "license": "MIT",

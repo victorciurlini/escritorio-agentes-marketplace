@@ -23,7 +23,7 @@ claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace
 claude plugin install escritorio-agentes@escritorio-agentes
 ```
 
-Para fixar uma versão, use a tag: `claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace#v1.0.0`.
+Para fixar uma versão, use a tag: `claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace#v1.0.1`.
 
 Depois de instalar, abra uma sessão nova do Claude Code (ou rode `/reload-plugins`).
 
@@ -131,14 +131,16 @@ Vários problemas se resolvem reiniciando o servidor. Ele sobe de novo no próxi
 PowerShell (Windows):
 
 ```powershell
+$porta = if ($env:ESCRITORIO_PORT) { $env:ESCRITORIO_PORT } elseif (Test-Path "$HOME\.escritorio-agentes\porta") { (Get-Content "$HOME\.escritorio-agentes\porta").Trim() } else { 37821 }
 $t = (Get-Content "$HOME\.escritorio-agentes\token").Trim()
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:37821/api/shutdown -Headers @{ Authorization = "Bearer $t" }
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$porta/api/shutdown" -Headers @{ Authorization = "Bearer $t" }
 ```
 
 sh (macOS, Linux):
 
 ```sh
-curl -X POST -H "Authorization: Bearer $(cat ~/.escritorio-agentes/token)" http://127.0.0.1:37821/api/shutdown
+PORTA=${ESCRITORIO_PORT:-$(cat ~/.escritorio-agentes/porta 2>/dev/null || echo 37821)}
+curl -X POST -H "Authorization: Bearer $(cat ~/.escritorio-agentes/token)" "http://127.0.0.1:$PORTA/api/shutdown"
 ```
 
 Se o servidor não responder, feche o processo `node` que roda `server/index.mjs` do plugin (Gerenciador de Tarefas no Windows; `pkill -f "server/index.mjs"` no macOS e no Linux).
@@ -198,7 +200,7 @@ Mensagens do quadro e o que fazer:
 
 ### As ferramentas do plugin não carregam
 
-Sintoma: `PerguntarAoUsuario` e `PedirDecisao` ausentes (desde o #255 elas entram pelo hook `tool.list`; o antigo `escritorio-agentes: listing their tools failed` vinha do `$.tool.register` e não deve mais aparecer; plugin antigo ainda mostra). O plugin registra a falta no log de debug (`claude --debug`) e no escritório (`plugin.aviso`). Rode `/reload-plugins` ou abra uma sessão nova. Se persistir, confira a versão com `claude plugin list` e atualize.
+Sintoma: `PerguntarAoUsuario` e `PedirDecisao` ausentes (desde a v1.0.0 elas entram pelo hook `tool.list`; o antigo `escritorio-agentes: listing their tools failed` vinha do `$.tool.register` e não deve mais aparecer; plugin antigo ainda mostra). O plugin registra a falta no log de debug (`claude --debug`) e no escritório (`plugin.aviso`). Rode `/reload-plugins` ou abra uma sessão nova. Se persistir, confira a versão com `claude plugin list` e atualize.
 
 ### Não aparece cartão de permissão
 
@@ -207,6 +209,10 @@ Em modo auto, bypass ou dontAsk o Claude Code já decide a permissão, então n�
 ### "Abrir sessão" não funciona pelo escritório
 
 Veja [Ferramentas que só o app do Claude aprova](#ferramentas-que-só-o-app-do-claude-aprova): digite o pedido no app do Claude e aprove o cartão lá.
+
+### Sem navegador (WSL, Linux sem desktop)
+
+Se o plugin não consegue abrir o navegador, o `/escritorio` mostra um endereço `http://127.0.0.1:<porta>/abrir/...` na resposta (a porta é a sua; sem configuração, 37821) (vale uma vez, por 10 min). Copie e abra no navegador. Se expirar, rode `/escritorio link` para gerar outro (ele não abre nada, só mostra o endereço). No WSL, instalar o `wslu` (que traz o `wslview`) é opcional e faz o navegador do Windows abrir sozinho.
 
 ## Desinstalação completa
 
@@ -217,24 +223,26 @@ Siga a ordem: o servidor precisa parar **antes** do uninstall, porque ele contin
    PowerShell (Windows):
 
    ```powershell
+   $porta = if ($env:ESCRITORIO_PORT) { $env:ESCRITORIO_PORT } elseif (Test-Path "$HOME\.escritorio-agentes\porta") { (Get-Content "$HOME\.escritorio-agentes\porta").Trim() } else { 37821 }
    $t = (Get-Content "$HOME\.escritorio-agentes\token").Trim()
-   Invoke-RestMethod -Method Post -Uri http://127.0.0.1:37821/api/shutdown -Headers @{ Authorization = "Bearer $t" }
+   Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$porta/api/shutdown" -Headers @{ Authorization = "Bearer $t" }
    ```
 
    sh (macOS, Linux):
 
    ```sh
-   curl -X POST -H "Authorization: Bearer $(cat ~/.escritorio-agentes/token)" http://127.0.0.1:37821/api/shutdown
+   PORTA=${ESCRITORIO_PORT:-$(cat ~/.escritorio-agentes/porta 2>/dev/null || echo 37821)}
+   curl -X POST -H "Authorization: Bearer $(cat ~/.escritorio-agentes/token)" "http://127.0.0.1:$PORTA/api/shutdown"
    ```
 
-   Alternativa: encerrar o processo `node` que escuta na porta 37821.
+   Alternativa: encerrar o processo `node` que escuta na sua porta (use o `$porta` ou o `$PORTA` definido acima; sem configuração, é a 37821).
 
    ```powershell
-   Get-NetTCPConnection -LocalPort 37821 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
+   Get-NetTCPConnection -LocalPort $porta -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
    ```
 
    ```sh
-   kill $(lsof -ti :37821)
+   kill $(lsof -ti :$PORTA)
    ```
 
 2. **Desinstale o plugin e remova o marketplace:**
@@ -272,7 +280,7 @@ Siga a ordem: o servidor precisa parar **antes** do uninstall, porque ele contin
 
 5. **Confira o `~/.claude/settings.json`.** O `uninstall` e o `marketplace remove` costumam limpar `enabledPlugins` (a entrada `escritorio-agentes@escritorio-agentes`) e `extraKnownMarketplaces` (a entrada `escritorio-agentes`). Confira e remova, se ainda existirem.
 
-6. **Opcional:** limpe os dados do site `127.0.0.1:37821` no navegador (o `localStorage` guarda o layout dos móveis) e a variável `ESCRITORIO_GH_TOKEN`, se você a criou.
+6. **Opcional:** limpe os dados do site `127.0.0.1:<porta>` no navegador (a porta que você usa; a padrão é 37821; o `localStorage` guarda o layout dos móveis) e a variável `ESCRITORIO_GH_TOKEN`, se você a criou.
 
 ## Limites conhecidos
 

@@ -1,13 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { OfficeProject } from '../types'
-import { adicionarFerramentas, ferramentasFaltando, createCallRegistry, permWaitMs, endTurnFor, registerCall, settleCall, settleCallById, unwatchPermission, watchPermission, type PendingCall, type PermWaiter, PEDIR_DESCRICAO, PEDIR_NAME, PEDIR_SCHEMA, PEDIR_TOOL, WRAP_UP_TOOL, decisaoQuestions, parseDecisao, parseWrapUp, perguntaNoFimDoTurno, respostaDecisao, FILE_TOOLS, PERGUNTAR_DESCRICAO, PERGUNTAR_NAME, PERGUNTAR_SCHEMA, PERGUNTAR_TOOL, buildFile, parsePergunta, perguntaQuestions, raceAsk, respostaTexto, needsRedetect, parseCardArg, planProjectChange, projectFromGit, nativeAnswers, shouldResume, pollOffice, raceAnswer, raceDecision, rememberFile, shouldPublishPermission, isOnlyInApp, classifySessionRefusal, classifySessionResult, appSessionLink, startSessionInfo, START_SESSION_TOOL, permissionExpiresAt, summarize, takeFiles, COMMAND_PRAZO_MS, COMPACT_PRAZO_MS, compactVia, compactVeto, isCompactIndisponivel, type CompactSeen, createHandoffTracker, isHandoffInstruction, errText, modelOutcome, parseCommandInstruction, raceDeadline, profileInfo, listProfiles, classifyHealth, nodeCheck, problemMessage, resolvePort, serverUrl, rememberSub, resumeSubs, parseGpArg, parsePapelMarcador, semGpKey, gerenteAtual, manualGerente, GP_PERGUNTA, GP_SIM, GP_NAO, GP_PRAZO_MS, GP_SECTION_ID, classificarErroSonda, limparErroSonda, sondaNegada, linhasDe, contarLinhas, contarThinking, resumirAgentes, temComando, resumirFork, formatarSonda, createConversa, parseKeepaliveMin, parseKeepaliveMax, decidirKeepalive, haSubVivo, linhaDoAgente, fimDoSub, decidirSub, contarSegundoPlano, contarPorStatus, eventoCache, KEEPALIVE_PROMPT, type LeitorConversa, type SondaResultado, type GpModo, type LiveSub } from './bridge'
+import type { OfficeProject, PainelAsk } from '../types'
+import { adicionarFerramentas, ferramentasFaltando, createCallRegistry, permWaitMs, endTurnFor, registerCall, settleCall, settleCallById, unwatchPermission, watchPermission, type PendingCall, type PermWaiter, PEDIR_DESCRICAO, PEDIR_NAME, PEDIR_SCHEMA, PEDIR_TOOL, WRAP_UP_TOOL, decisaoQuestions, parseDecisao, parseWrapUp, perguntaNoFimDoTurno, respostaDecisao, FILE_TOOLS, PERGUNTAR_DESCRICAO, PERGUNTAR_NAME, PERGUNTAR_SCHEMA, PERGUNTAR_TOOL, buildFile, parsePergunta, perguntaQuestions, raceAsk, respostaTexto, needsRedetect, parseCardArg, planProjectChange, projectFromGit, nativeAnswers, shouldResume, pollOffice, raceAnswer, raceDecision, rememberFile, shouldPublishPermission, isOnlyInApp, classifySessionRefusal, classifySessionResult, appSessionLink, startSessionInfo, START_SESSION_TOOL, permissionExpiresAt, summarize, takeFiles, COMMAND_PRAZO_MS, COMPACT_PRAZO_MS, compactVia, compactVeto, isCompactIndisponivel, type CompactSeen, createHandoffTracker, isHandoffInstruction, errText, modelOutcome, parseCommandInstruction, raceDeadline, profileInfo, listProfiles, classifyHealth, nodeCheck, problemMessage, resolvePort, serverUrl, rememberSub, resumeSubs, parseGpArg, ehWsl, abridores, motivoSemAbridor, TOAST_SEM_NAVEGADOR_AO_VIVO, TOAST_SEM_NAVEGADOR_DEMO, TEXTO_WSL_ABRIU, textoLink, textoFalhaAoVivo, textoSemTicket, textoLinkIndisponivel, textoFalhaDemo, parsePapelMarcador, semGpKey, gerenteAtual, manualGerente, GP_PERGUNTA, GP_SIM, GP_NAO, GP_PRAZO_MS, GP_SECTION_ID, classificarErroSonda, limparErroSonda, sondaNegada, linhasDe, contarLinhas, contarThinking, resumirAgentes, temComando, resumirFork, formatarSonda, createConversa, parseKeepaliveMin, parseKeepaliveMax, decidirKeepalive, haSubVivo, linhaDoAgente, fimDoSub, decidirSub, contarSegundoPlano, contarPorStatus, eventoCache, KEEPALIVE_PROMPT, type LeitorConversa, type SondaResultado, type GpModo, type LiveSub } from './bridge'
 import { effortDoHook, forgetInstruction, promptSource, rememberInstruction, type PendingInstructions } from './bridge'
 import type { CastSource } from './bridge'
 import type { Problem } from './bridge'
 import type { CommandInstruction, CommandResult } from './bridge'
 import type { AskOutcome, FileChange, QuestionState, Waiting } from './bridge'
+import { ehPainelAsk, idPainelAsk, linhasDoPainel, usaPainelNoTerminal } from './bridge'
 
 // Projeto desta sessão (raiz git ou pasta atual). Um escritório por projeto.
 const project = atom({ plugin: 'escritorio-agentes', key: 'project' } as const, null, {
@@ -104,6 +105,56 @@ async function migrateSession($: EngineInterface, from: OfficeProject, to: Offic
   }
 }
 
+// #269: abre o alvo no navegador, tentando em ordem os abridores da plataforma (veja `abridores`). No Linux detecta o WSL pela env
+// `WSL_DISTRO_NAME` ou por `/proc/version`. Sucesso = o processo iniciou (e, fora o explorer.exe, que costuma sair com 1 mesmo
+// abrindo, saiu com 0). O `motivo` é curto e nunca leva argv (o argv pode conter a URL do ticket) nem token.
+type Abertura = { ok: true; wsl: boolean } | { ok: false; motivo: string; wsl: boolean; distro: string; nativo: string }
+async function detectarWsl($: EngineInterface, plataforma: string): Promise<{ wsl: boolean; distro: string }> {
+  if (plataforma !== 'linux') return { wsl: false, distro: '' }
+  let distro = ''
+  try {
+    distro = String((await $.env.get('WSL_DISTRO_NAME')) ?? '').trim()
+  } catch {
+    distro = ''
+  }
+  let ver = ''
+  if (!distro) {
+    try {
+      ver = String(await $.fs.read('/proc/version'))
+    } catch {
+      ver = ''
+    }
+  }
+  return { wsl: ehWsl(distro, ver), distro }
+}
+
+async function abrirNoNavegador($: EngineInterface, alvo: { arquivo: string; url?: string }): Promise<Abertura> {
+  const info = await $.session.info()
+  const { wsl, distro } = await detectarWsl($, info.platform)
+  const lista = abridores(info.platform, wsl, alvo)
+  for (const argv of lista) {
+    try {
+      const r: any = await $.process.run(argv, { timeoutMs: 15000 })
+      if (argv[0] === 'explorer.exe' || typeof r?.exitCode !== 'number' || r.exitCode === 0) return { ok: true, wsl }
+    } catch {
+      // este abridor não existe ou não iniciou: tenta o próximo
+    }
+  }
+  return { ok: false, motivo: motivoSemAbridor(lista), wsl, distro, nativo: info.platform === 'windows' ? alvo.arquivo.replace(/\//g, '\\') : alvo.arquivo }
+}
+
+// #269: pede ao servidor um ticket de abertura (uso único, 10 min) e devolve a URL `/abrir/<ticket>`, ou null (servidor antigo, sem token...).
+async function pedirTicket($: EngineInterface, key: string): Promise<string | null> {
+  try {
+    const r = await api($, 'POST', '/api/abrir', { project: key })
+    const t = r.ok ? r.json?.ticket : null
+    if (typeof t !== 'string' || !/^[0-9a-f]{32}$/.test(t)) return null
+    return `${await baseUrl($)}/abrir/${t}`
+  } catch {
+    return null
+  }
+}
+
 // Abre o escritório do projeto no navegador padrão. O HTML único fica em office/;
 // um lançador por projeto (offices/<key>.html) redireciona com #project=&key=.
 async function openOfficeLocal($: EngineInterface): Promise<string> {
@@ -116,20 +167,10 @@ async function openOfficeLocal($: EngineInterface): Promise<string> {
     `<script>location.replace('../office/escritorio-agentes.html${hashPart.replace(/'/g, '%27')}')</script>`
   await $.fs.write(launcher, html)
 
-  const info = await $.session.info()
-  const nativePath = info.platform === 'windows' ? launcher.replace(/\//g, '\\') : launcher
-  const argv =
-    info.platform === 'windows'
-      ? ['explorer.exe', nativePath]
-      : info.platform === 'macos'
-        ? ['open', nativePath]
-        : ['xdg-open', nativePath]
-  try {
-    // explorer.exe costuma sair com código 1 mesmo abrindo; não tratamos como erro.
-    await $.process.run(argv, { timeoutMs: 15000 })
-  } catch (err) {
-    $.ui.toast(`Não consegui abrir o navegador: ${String(err)}`)
-    return 'Falha ao abrir o escritório.'
+  const ab = await abrirNoNavegador($, { arquivo: launcher })
+  if (!ab.ok) {
+    $.ui.toast(TOAST_SEM_NAVEGADOR_DEMO)
+    return textoFalhaDemo(ab.nativo, ab.motivo, ab.wsl, ab.distro)
   }
   $.ui.toast(`Escritório de ${p.name} aberto no navegador`)
   return `Escritório de Agentes de ${p.name} aberto no navegador.`
@@ -266,11 +307,26 @@ async function marcarPoPeloMarcador($: EngineInterface): Promise<void> {
 // /escritorio e o botão: abre o escritório e, salvo preferência em contrário, promove a sessão a GP.
 async function abrirEPromover($: EngineInterface, args: string): Promise<{ text: string; context?: string[] }> {
   const modo = parseGpArg(args)
+  if (modo === 'link') return { text: await linkDoEscritorio($) }
   const text = await openOffice($)
   const gp = await promoverGp($, modo)
   return gp ? { text: `${text}
 
 ${gp.text}`, ...(gp.context ? { context: gp.context } : {}) } : { text }
+}
+
+// #269: `/escritorio link` só pede um ticket (uso único, 10 min) e devolve o endereço; não abre o navegador nem promove a GP.
+async function linkDoEscritorio($: EngineInterface): Promise<string> {
+  failUntil = 0
+  problem = null
+  try {
+    const p = await ensureProject($)
+    if (!(await ready($))) return problem ? problemMessage(problem, currentPort) : textoLinkIndisponivel()
+    const url = await pedirTicket($, p.key)
+    return url ? textoLink(url) : textoLinkIndisponivel()
+  } catch {
+    return textoLinkIndisponivel()
+  }
 }
 
 async function openOfficeLive($: EngineInterface): Promise<string | null> {
@@ -292,16 +348,24 @@ async function openOfficeLive($: EngineInterface): Promise<string | null> {
   await $.fs.write(launcher, `<!doctype html><meta charset="utf-8"><title>Escritório</title><script>location.replace(${JSON.stringify(target)})</script>`)
   const info = await $.session.info()
   const nativePath = info.platform === 'windows' ? launcher.replace(/\//g, '\\') : launcher
-  const argv = info.platform === 'windows' ? ['explorer.exe', nativePath] : info.platform === 'macos' ? ['open', nativePath] : ['xdg-open', nativePath]
+  // No WSL o lançador (file://) costuma não abrir no navegador do Windows; um ticket http://127.0.0.1 abre pelo wslview/cmd.exe.
+  const { wsl } = await detectarWsl($, info.platform)
+  const urlTicket = wsl ? await pedirTicket($, p.key) : null
+  let ab: Abertura
   try {
-    await $.process.run(argv, { timeoutMs: 15000 })
-  } catch {
-    return null
+    ab = await abrirNoNavegador($, { arquivo: nativePath, ...(urlTicket ? { url: urlTicket } : {}) })
   } finally {
     expireLauncher($, launcher) // #153: o lançador leva o token; depois de 60 s vira um aviso sem token
   }
+  if (!ab.ok) {
+    // Não cai no Demo: o servidor está de pé. Entrega um ticket novo (o anterior pode ter sido tocado por um abridor que falhou).
+    $.ui.toast(TOAST_SEM_NAVEGADOR_AO_VIVO)
+    const novo = await pedirTicket($, p.key)
+    return novo ? textoFalhaAoVivo(novo) : textoSemTicket()
+  }
   $.ui.toast(`Escritório de ${p.name} aberto ao vivo`)
-  return `Escritório de Agentes de ${p.name} aberto no navegador (ao vivo).`
+  const base2 = `Escritório de Agentes de ${p.name} aberto no navegador (ao vivo).`
+  return ab.wsl ? `${base2}\n${TEXTO_WSL_ABRIU}` : base2
 }
 
 // #153 (A1): os lançadores live-*.html e poc-*.html levam o token em texto no fragmento. Depois de 60 s
@@ -785,6 +849,90 @@ async function handleAsk($: EngineInterface, e: any, next: any): Promise<any> {
   }
 }
 
+// V1-61 (#270): seletor do terminal que o código consegue fechar. No terminal puro, a pergunta vira um painel do
+// plugin (opções como botões e um campo de texto livre). Um `$.ui.open` do plugin "por conta própria" só é colocado
+// com 144 colunas ou mais; abaixo disso o painel ficaria aberto e SEM desenho, e a pessoa não veria a pergunta.
+// Por isso o painel abre sem `wait`: `isPlaced: false` (ou erro) fecha o painel e cai no `$.ui.ask` de sempre.
+// Colocado, o clique grava a resposta no átomo (`resposta`) e fecha o painel; quem perguntou faz um laço com
+// `$.clock.sleep` que lê o átomo e confere `$.ui.panes()`: painel sumido sem resposta (Esc, fechamento, unload) rejeita
+// (o escritório ainda pode responder). Quando o escritório responde ou o prazo vence, `close()` para o laço e fecha o
+// painel. O que o painel mostra fica num átomo (e não numa variável de módulo): quem desenha e quem trata o clique
+// podem rodar fora do módulo de quem perguntou.
+const paineisAsk = atom({ plugin: 'escritorio-agentes', key: 'askPanels' } as const, {}, { shape: 'ask-panels-2' })
+let painelSeq = 0
+
+type PerguntaNoChat = { answer: Promise<string>; close: () => void }
+
+async function perguntarNoChat(
+  $: EngineInterface,
+  a: Omit<PainelAsk, 'resposta'> & { ask: () => Promise<string> },
+): Promise<PerguntaNoChat> {
+  const nativo = (): PerguntaNoChat => ({ answer: a.ask(), close: () => {} })
+  let noTerminal = false
+  try {
+    noTerminal = usaPainelNoTerminal(await $.session.surfaces())
+  } catch {
+    noTerminal = false
+  }
+  if (!noTerminal) return nativo()
+  const id = idPainelAsk(++painelSeq, Date.now())
+  const painel: PainelAsk = { titulo: a.titulo, pergunta: a.pergunta, contexto: a.contexto, opcoes: a.opcoes }
+  try {
+    await update($, paineisAsk, m => ({ ...m, [id]: painel }))
+  } catch {
+    return nativo()
+  }
+  const limpar = () => void Promise.resolve(update($, paineisAsk, m => { const { [id]: _fora, ...resto } = m; return resto })).catch(() => {})
+  const fechar = () => void Promise.resolve($.ui.close({ id })).catch(() => {})
+  let colocado = false
+  try {
+    const r = await $.ui.open({ id, title: a.titulo, focus: true, closeOnEscape: true, rows: linhasDoPainel(a.pergunta, a.contexto, a.opcoes) })
+    colocado = !!r?.isPlaced
+  } catch {
+    colocado = false
+  }
+  if (!colocado) {
+    fechar() // aberto mas sem desenho (terminal estreito): não deixa painel invisível
+    limpar()
+    return nativo()
+  }
+  let parar = false
+  let fim = false
+  const lerResposta = async (): Promise<string> => {
+    const st = ((await read($, paineisAsk)) as Record<string, PainelAsk>)[id]
+    return typeof st?.resposta === 'string' ? st.resposta : ''
+  }
+  const answer = (async (): Promise<string> => {
+    try {
+      while (!parar) {
+        await $.clock.sleep(300)
+        if (parar) break
+        const r = await lerResposta().catch(() => '')
+        if (r) return r
+        let listado: boolean | null = null
+        try {
+          listado = (await $.ui.panes()).some(x => x.id === id)
+        } catch {
+          listado = null // sem leitura: não conclui que fechou
+        }
+        if (listado === false && !(await lerResposta().catch(() => ''))) throw new Error('painel fechado sem resposta')
+      }
+      throw new Error('painel encerrado')
+    } finally {
+      fim = true
+      limpar()
+    }
+  })()
+  answer.catch(() => {})
+  return {
+    answer,
+    close: () => {
+      parar = true
+      if (!fim) fechar()
+    },
+  }
+}
+
 // #41: PerguntarAoUsuario. Sub-agentes (e o líder) perguntam e ESPERAM; vale a 1a resposta, do escritório
 // (sala de vidro, no personagem do `agentId` do chamador) ou do diálogo do chat. Prazo vencido devolve
 // "sem resposta" e nada trava. Servido no `tool.call`, antes da checagem de permissão.
@@ -803,7 +951,13 @@ async function handlePerguntar($: EngineInterface, e: any): Promise<any> {
   const remote = pub
     ? pollOffice(() => getQuestion($, pub.id, 3), { stop: () => stopped, maxMs: p.prazoMs, pauseMs: 300, sleep: ms => $.clock.sleep(ms) }).then(a => a ?? (Date.now() >= end ? ('timeout' as const) : null))
     : Promise.resolve(null)
-  const native = $.ui.ask(p.pergunta, p.opcoes.length >= 2 ? { options: p.opcoes, ...(p.header ? { header: p.header } : {}) } : p.header ? { header: p.header } : undefined)
+  const chat = await perguntarNoChat($, {
+    titulo: p.header || 'Plugin',
+    pergunta: p.pergunta,
+    opcoes: p.opcoes.map(rotulo => ({ rotulo })),
+    ask: () => $.ui.ask(p.pergunta, p.opcoes.length >= 2 ? { options: p.opcoes, ...(p.header ? { header: p.header } : {}) } : p.header ? { header: p.header } : undefined),
+  })
+  const native = chat.answer
   native.catch(() => {}) // dispensado ou -p: o escritório ainda pode responder
   let timer: { cancel: () => void } | undefined
   const tm = new Promise<void>(r => {
@@ -815,6 +969,7 @@ async function handlePerguntar($: EngineInterface, e: any): Promise<any> {
   } finally {
     stopped = true
     timer?.cancel?.()
+    chat.close() // escritório, prazo ou ninguém venceu: fecha o painel do terminal (se o chat venceu, já fechou)
   }
   if (pub) {
     if (out.from === 'chat') void answerAs($, pub.id, { answers: { [p.pergunta]: out.value } })
@@ -840,7 +995,14 @@ async function handleDecisao($: EngineInterface, e: any): Promise<any> {
   const remote = pub
     ? pollOffice(() => getQuestion($, pub.id, 3), { stop: () => stopped, maxMs: p.prazoMs, pauseMs: 300, sleep: ms => $.clock.sleep(ms) }).then(a => a ?? (Date.now() >= end ? ('timeout' as const) : null))
     : Promise.resolve(null)
-  const native = $.ui.ask(p.contexto ? `${p.pergunta}\n\n${p.contexto}` : p.pergunta, { options: p.opcoes.map(o => o.rotulo), header: 'Decisão' })
+  const chat = await perguntarNoChat($, {
+    titulo: 'Decisão',
+    pergunta: p.pergunta,
+    contexto: p.contexto || undefined,
+    opcoes: p.opcoes.map((o, i) => ({ rotulo: o.rotulo, descricao: o.descricao || undefined, recomendada: p.recomendada === i })),
+    ask: () => $.ui.ask(p.contexto ? `${p.pergunta}\n\n${p.contexto}` : p.pergunta, { options: p.opcoes.map(o => o.rotulo), header: 'Decisão' }),
+  })
+  const native = chat.answer
   native.catch(() => {}) // dispensado ou -p: o escritório ainda pode responder
   let timer: { cancel: () => void } | undefined
   const tm = new Promise<void>(r => {
@@ -852,6 +1014,7 @@ async function handleDecisao($: EngineInterface, e: any): Promise<any> {
   } finally {
     stopped = true
     timer?.cancel?.()
+    chat.close() // escritório, prazo ou ninguém venceu: fecha o painel do terminal (se o chat venceu, já fechou)
   }
   if (pub) {
     if (out.from === 'chat') void answerAs($, pub.id, { answers: { [p.pergunta]: out.value } })
@@ -1159,14 +1322,15 @@ async function openPoc($: EngineInterface): Promise<string> {
   await $.fs.write(launcher, `<!doctype html><meta charset="utf-8"><title>POC</title><script>location.replace(${JSON.stringify(target)})</script>`)
   const info = await $.session.info()
   const nativePath = info.platform === 'windows' ? launcher.replace(/\//g, '\\') : launcher
-  const argv = info.platform === 'windows' ? ['explorer.exe', nativePath] : info.platform === 'macos' ? ['open', nativePath] : ['xdg-open', nativePath]
+  let ab: Abertura
   try {
-    await $.process.run(argv, { timeoutMs: 15000 })
-  } catch (err) {
-    $.ui.toast(`Não consegui abrir o navegador: ${String(err)}`)
-    return 'Falha ao abrir a página POC.'
+    ab = await abrirNoNavegador($, { arquivo: nativePath })
   } finally {
     expireLauncher($, launcher) // #153: ver openOfficeLive
+  }
+  if (!ab.ok) {
+    $.ui.toast(TOAST_SEM_NAVEGADOR_DEMO)
+    return `Falha ao abrir a página POC (${ab.motivo}).`
   }
   return `Página POC de ${p.name} aberta no navegador.`
 }
@@ -1446,7 +1610,7 @@ async function conferirFerramentas($: EngineInterface): Promise<void> {
   }
 }
 const COMMANDS_SPEC = [
-  { name: 'escritorio', description: 'Abre o Escritório de Agentes 3D deste projeto e torna esta sessão o Gerente de Projeto (/escritorio lt: abre sem ser GP; /escritorio gp: volta a ser GP; /escritorio po: abre e marca esta sessão como PO)' },
+  { name: 'escritorio', description: 'Abre o Escritório de Agentes 3D deste projeto e torna esta sessão o Gerente de Projeto (/escritorio lt: abre sem ser GP; /escritorio gp: volta a ser GP; /escritorio po: abre e marca esta sessão como PO; /escritorio link: só mostra um endereço de uso único para abrir à mão, útil no WSL ou sem navegador)' },
   // #160: a página POC é ferramenta de desenvolvimento; só aparece com ESCRITORIO_DEV=1.
   { name: 'escritorio-poc', description: 'Abre a página POC do canal de volta (eventos, perguntas, instruções)', dev: true },
   { name: 'escritorio-sonda', description: 'Sonda das APIs do engine (contagens e status, sem conteúdo); --fork também testa model.fork e gasta tokens', dev: true },
@@ -1785,6 +1949,38 @@ export const register: Register = on => {
   on('agent.report', async ($, e, next) => {
     endAgent($, e.agentId, e.status === 'completed', e.status === 'stopped') // V1-58: parada = ok:false + motivo 'parado'
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // V1-61 (#270): desenho do painel de pergunta/decisão no terminal (um painel por chamada; ver `perguntarNoChat`).
+  on('ui.render', { component: 'Pane' }, async ($, e, next) => {
+    const id = (e as any).requestId
+    if (!ehPainelAsk(id)) return next(e)
+    const { Box, Button, Input, Text } = $.ui.resolve(e)
+    const st = (await read($, paineisAsk))[id]
+    if (!st) return <Text dimColor>Esta pergunta já foi respondida ou expirou. Feche o painel (Esc).</Text>
+    const responder = (v: string) => {
+      const t = v.trim()
+      if (!t) return
+      // grava a resposta no átomo (quem perguntou a lê) e fecha o painel
+      void Promise.resolve(update($, paineisAsk, m => (m[id] ? { ...m, [id]: { ...m[id], resposta: t } } : m)))
+        .catch(() => {})
+        .then(() => $.ui.close({ id }))
+        .catch(() => {})
+    }
+    return (
+      <Box flexDirection="column">
+        <Text bold>{st.pergunta}</Text>
+        {st.contexto ? <Text dimColor>{st.contexto}</Text> : null}
+        {st.opcoes.map((o, i) => (
+          <Box key={`o${i}`} flexDirection="column">
+            <Button key={`opt-${i}`} label={`${i + 1}. ${o.rotulo}${o.recomendada ? ' (recomendada)' : ''}`} hotkey={i < 9 ? String(i + 1) : undefined} onPress={() => responder(o.rotulo)} />
+            {o.descricao ? <Text dimColor>   {o.descricao}</Text> : null}
+          </Box>
+        ))}
+        <Input key="outra" label="Outra resposta: " placeholder="digite e tecle Enter" onSubmit={responder} />
+        <Text dimColor>Também dá para responder pelo escritório. Esc fecha sem responder.</Text>
+      </Box>
+    )
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

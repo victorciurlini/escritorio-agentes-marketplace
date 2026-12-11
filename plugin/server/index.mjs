@@ -141,6 +141,27 @@ function hostOriginOk(req) {
   return true
 }
 
+// ---------- tickets de abertura (#269) ----------
+// POST /api/abrir (com token) cria um ticket de uso único; GET /abrir/<ticket> (sem token) o troca por um 302 para /office com o
+// token só no Location (#token=). Serve a quem não tem navegador acessível ao plugin (WSL, Linux sem desktop). Só em memória.
+const TICKET_TTL_MS = Number(process.env.ESCRITORIO_TICKET_TTL_MS) > 0 ? Number(process.env.ESCRITORIO_TICKET_TTL_MS) : 10 * 60 * 1000
+const TICKET_MAX = 20
+const tickets = new Map() // ticket -> { project, exp } (ordem de inserção = do mais antigo ao mais novo)
+function criarTicket(project) {
+  const agora = Date.now()
+  for (const [t, v] of tickets) if (v.exp <= agora) tickets.delete(t)
+  while (tickets.size >= TICKET_MAX) tickets.delete(tickets.keys().next().value)
+  const ticket = crypto.randomBytes(16).toString('hex')
+  tickets.set(ticket, { project, exp: agora + TICKET_TTL_MS })
+  return ticket
+}
+function usarTicket(ticket) {
+  const v = tickets.get(ticket)
+  if (!v) return null
+  tickets.delete(ticket) // uso único, vencido ou não
+  return v.exp > Date.now() ? v : null
+}
+
 // ---------- estado em memória ----------
 const projects = new Map() // key -> { events, questions:Map, instructions:[], sessions:Map, clients:Set }
 function proj(key) {
@@ -711,6 +732,18 @@ async function route(req, res) {
     return res.end(html)
   }
 
+  if (m === 'GET' && p.startsWith('/abrir/')) {
+    const t = p.slice('/abrir/'.length)
+    const v = /^[0-9a-f]{32}$/.test(t) ? usarTicket(t) : null
+    if (!v) {
+      res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+      return res.end('<!doctype html><meta charset="utf-8"><title>Escritório</title><p>Este link já foi usado ou expirou. No Claude, rode /escritorio link para gerar outro.</p>')
+    }
+    // O token vai só no Location (fragmento: nunca chega ao servidor nem a logs). Nada é registrado em log aqui.
+    res.writeHead(302, { location: `/office?project=${encodeURIComponent(v.project)}#token=${TOKEN}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+    return res.end()
+  }
+
   if (!p.startsWith('/api/')) return send(res, 404, { error: 'não encontrado' })
   if (!tokenOk(req)) return send(res, 401, { error: 'token ausente ou inválido' })
 
@@ -739,6 +772,12 @@ async function route(req, res) {
   }
 
   // --- eventos sessão -> escritório ---
+  if (m === 'POST' && p === '/api/abrir') {
+    const b = await readBody(req)
+    if (!validKey(b.project)) return send(res, 400, { error: 'project inválido' })
+    return send(res, 200, { ticket: criarTicket(b.project), expiresInMs: TICKET_TTL_MS })
+  }
+
   if (m === 'POST' && p === '/api/events') {
     const b = await readBody(req)
     if (!validKey(b.project)) return send(res, 400, { error: 'project inválido' })

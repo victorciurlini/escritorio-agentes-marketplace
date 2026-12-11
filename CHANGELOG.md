@@ -6,6 +6,15 @@ A versão vem de `plugin/.claude-plugin/plugin.json`; o lançamento usa `node to
 
 ## [Não lançado]
 
+## [1.0.1] - 2026-12-11
+
+Correções do teste de instalação do zero no WSL.
+
+### Corrigido
+- **`/escritorio` sem navegador (WSL, Linux sem desktop) (V1-60, #269):** no WSL o plugin tenta `wslview`, `cmd.exe`, `powershell.exe` e `xdg-open`. Se nada abre, a resposta mostra um endereço `/abrir/<ticket>` de uso único (válido por 10 minutos, sem o token) e a instrução, em vez de falhar sem saída. `/escritorio link` gera um endereço novo.
+- **Seletor do terminal que não fechava (V1-61, #270):** no Claude Code CLI, `PerguntarAoUsuario` e `PedirDecisao` abrem um painel do próprio plugin, que fecha quando o escritório responde ou o prazo vence. Se o terminal não mostra o painel (menos de 144 colunas), fica o seletor nativo de antes. O Claude Desktop não muda.
+- **README com a porta configurada (V1-62, #271):** os comandos de encerrar o servidor e de desinstalar usam a porta efetiva (`ESCRITORIO_PORT`, depois `~/.escritorio-agentes/porta`, depois 37821), e não mais a 37821 fixa.
+
 ## [1.0.0] - 2026-12-09
 
 Primeira versão pública: o escritório 3D ligado às sessões reais do Claude Code, distribuído como plugin por marketplace.
@@ -65,5 +74,6 @@ Primeira versão pública: o escritório 3D ligado às sessões reais do Claude 
 ### Segurança
 - **Revisão de segurança e privacidade (V1-6, #153):** o lançador `live-*.html`/`poc-*.html` do plugin passa a ser reescrito sem token 60 s depois de abrir o navegador, e a ativação limpa os que sobraram. Fora do Windows, a pasta de dados fica com `0700` e o token e os arquivos do Kanban com `0600`, inclusive quando já existiam. Novos `SECURITY.md` (relato pelo private vulnerability reporting) e `PRIVACIDADE.md`, ambos no pacote de distribuição, e o README recomenda o escopo mínimo do token do Kanban.
 
-[Não lançado]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.0...HEAD
+[Não lançado]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/victorciurlini/escritorio-agentes-marketplace/releases/tag/v1.0.0
