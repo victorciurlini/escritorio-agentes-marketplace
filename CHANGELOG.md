@@ -6,6 +6,16 @@ A versão vem de `plugin/.claude-plugin/plugin.json`; o lançamento usa `node to
 
 ## [Não lançado]
 
+## [1.0.2] - 2026-12-13
+
+Correção visual na mesa das ilhas e página do repositório com imagens.
+
+### Corrigido
+- **Computador flutuando sem mesa (V1-65, #279):** quando uma ilha recebia o 3º agente, a mesa sumia e os computadores ficavam no ar. Agora a mesa cresce junto com a equipe, e o computador e a cadeira novos só aparecem depois que ela chega ao lugar.
+
+### Alterado
+- **README com imagens (V1-64, #278):** a página do repositório mostra o escritório, os personagens, a sala de vidro, o Kanban, o painel do agente, o diálogo Nova sessão e o aviso de atualização. As imagens ficam só no repositório e não entram no plugin instalado.
+
 ## [1.0.1] - 2026-12-11
 
 Correções do teste de instalação do zero no WSL.
@@ -74,6 +84,7 @@ Primeira versão pública: o escritório 3D ligado às sessões reais do Claude 
 ### Segurança
 - **Revisão de segurança e privacidade (V1-6, #153):** o lançador `live-*.html`/`poc-*.html` do plugin passa a ser reescrito sem token 60 s depois de abrir o navegador, e a ativação limpa os que sobraram. Fora do Windows, a pasta de dados fica com `0700` e o token e os arquivos do Kanban com `0600`, inclusive quando já existiam. Novos `SECURITY.md` (relato pelo private vulnerability reporting) e `PRIVACIDADE.md`, ambos no pacote de distribuição, e o README recomenda o escopo mínimo do token do Kanban.
 
-[Não lançado]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.1...HEAD
+[Não lançado]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/victorciurlini/escritorio-agentes-marketplace/releases/tag/v1.0.0

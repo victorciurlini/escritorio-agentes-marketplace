@@ -1,5 +1,7 @@
 # Escritório de Agentes (plugin do Claude Code)
 
+![Escritório de Agentes: veja o que as suas sessões e sub-agentes do Claude Code estão fazendo, num escritório 3D](imagens/01-hero.png)
+
 Um escritório 3D no navegador que mostra, em tempo real, o que as suas sessões e sub-agentes do Claude Code estão fazendo. Por ele você também responde perguntas, aprova permissões e manda instruções às sessões.
 
 > Projeto independente. Não é afiliado, patrocinado nem aprovado pela Anthropic. "Claude" e "Claude Code" são marcas da Anthropic.
@@ -23,13 +25,15 @@ claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace
 claude plugin install escritorio-agentes@escritorio-agentes
 ```
 
-Para fixar uma versão, use a tag: `claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace#v1.0.1`.
+Para fixar uma versão, use a tag: `claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace#v1.0.2`.
 
 Depois de instalar, abra uma sessão nova do Claude Code (ou rode `/reload-plugins`).
 
 ## Atualização
 
 **Pelo escritório.** No escritório ao vivo, o selo `v<versão>` mostra a versão em uso. Quando há uma versão mais nova, aparece "nova: X" e o botão **Atualizar**. O botão ↻ verifica de novo. O clique em Atualizar abre uma confirmação que mostra os comandos; nada roda antes de você confirmar.
+
+![Selo da versão em uso, aviso de versão nova e botão Atualizar no topo do escritório](imagens/07-atualizacao.png)
 
 **Por comandos.**
 
@@ -54,15 +58,27 @@ O chip no topo do escritório mostra o modo:
 
 ## Uso
 
+![Sessões e sub-agentes como personagens, com crachás de Gerente (GP) e líder (LT) e linhas tracejadas do líder até os sub-agentes](imagens/02-personagens.png)
+
+*Cada sessão é um personagem com crachá de função e de modelo. As linhas tracejadas ligam o líder aos seus sub-agentes.*
+
 ### Gerente de Projeto
 
 `/escritorio` abre o escritório e torna a sessão o **Gerente de Projeto (GP)** do projeto: ela vai para a mesa do Gerente, com o selo GP, e recebe um manual do papel (orquestrar sem implementar, levar as decisões ao usuário). Se outra sessão já for o GP, o plugin pergunta antes de trocar ("Sim, assumir" ou "Não, ficar como LT"); sem resposta em 90 segundos, nada muda.
+
+![Painel de um agente: estado, modelo, líder, card, consumo de contexto, atividade ao vivo e campo para enviar instruções](imagens/05-painel-agente.png)
+
+*Clique num personagem para abrir o painel dele: contexto usado, atividade ao vivo e o campo de instruções.*
 
 - `/escritorio lt`: abre o escritório sem promover, volta a sessão a LT e guarda a preferência do projeto (o comando e o botão deixam de promover).
 - `/escritorio gp`: promove de novo e apaga a preferência.
 - No painel do agente, o botão **Voltar a LT** desliga o papel e **Tornar Gerente** o liga.
 
 ### Perguntas, permissões e decisões pelo escritório
+
+![Sala de vidro: cartões de pergunta, de permissão com Permitir e Negar e de decisão com opção recomendada](imagens/03-sala-de-vidro.png)
+
+*Os três tipos de pedido que esperam por você: pergunta, permissão e decisão.*
 
 Tudo o que espera por você aparece no escritório (na "sala de vidro", no personagem de quem pediu) e no chat. **Vale a primeira resposta:** se você responde no chat, a pergunta fecha no escritório, e o contrário também.
 
@@ -82,7 +98,13 @@ Abrir sessão só funciona quando o pedido é **digitado no próprio app do Clau
 
 **➕ Nova sessão** abre uma janela de terminal com o Claude na pasta de um projeto, com um prompt inicial. Cada sessão só abre por um clique seu em "Abrir sessão". O escritório também encerra as sessões que ele abriu: **⏹ Encerrar sessão** (pede o `/exit`) e, se ela não sair em 20 segundos, **Forçar encerramento**, que pede confirmação. O servidor remove `ANTHROPIC_API_KEY` e `ANTHROPIC_AUTH_TOKEN` do ambiente dessas sessões, então elas usam o seu login, não uma chave de API. Em macOS e Linux esses botões ficam escondidos.
 
+![Diálogo Nova sessão com projeto, nome, prompt inicial, modelo e effort](imagens/06-nova-sessao.png)
+
 ### Kanban opcional (GitHub Project)
+
+![Quadro Kanban do GitHub Project com cards em colunas](imagens/04-kanban.png)
+
+*O quadro mostra os cards do GitHub Project nas colunas do Project (dados fictícios).*
 
 O escritório mostra o GitHub Project do repositório como quadro Kanban. Sem credencial do GitHub, o quadro fica local. Para ligar:
 

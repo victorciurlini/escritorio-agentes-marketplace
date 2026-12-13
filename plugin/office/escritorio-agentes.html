@@ -9916,6 +9916,7 @@ const World = (() => {
     // ------------------------------------------------------------ pods da mesa ilha
     // Frame local do pod: origem = centro da 1ª fileira de estações; mesa cresce em +Z local.
     const pods = {};
+    const POD_GROW_S = 0.7, POP_S = 0.55; // duração (s) do crescimento da mesa da ilha e do surgimento do conjunto de assento
     const HZ = L.island.rowPitch / 2;
     const POD_N = L.island.startZ - HZ;
     function podLen(rows) { return rows * L.island.rowPitch; }
@@ -9929,10 +9930,10 @@ const World = (() => {
         const item = makeItem('pod-' + role, 'Mesa ilha · ' + (ROLE_PT[role] || role), x, I.startZ);
         const g = item.group;
         const pod = { role, item, rows: 1, len: podLen(1), from: podLen(1), to: podLen(1), t: 1 };
-        const zc = pod.len / 2 - HZ;
-        pod.top = rb(g, I.tableWidth, 0.06, pod.len, '#EAC9A0', 0, D.deskHeight - 0.03, zc, 0.06);
-        pod.base = rb(g, 0.9, D.deskHeight - 0.06, pod.len - 0.12, '#C99869', 0, (D.deskHeight - 0.06) / 2, zc, 0.05);
-        pod.strip = rb(g, 0.05, 0.035, pod.len - 0.12, col, 0, D.deskHeight + 0.012, zc, 0.015);
+        // V1-65 (#279): o tampo é um Group próprio (noMerge: fora da mescla geral, que remove as malhas originais da cena) com pivô na borda
+        // de trás da mesa; o conteúdo é mesclado à parte (1 malha por balde de material) e refeito quando a ilha ganha fileiras.
+        pod.desk = new THREE.Group(); pod.desk.userData.noMerge = true; pod.desk.position.set(0, 0, -HZ); g.add(pod.desk);
+        buildPodDesk(pod, pod.len);
         // bandeirinha com o nome do role
         const sg = new THREE.Group(); sg.userData.noMerge = true; sg.position.set(0, 0, -HZ - 0.55); g.add(sg); // pod.sign fica guardado
         cyl(sg, 0.03, 0.03, 1.15, '#5A5A66', -0.55, 0.575, 0, 8); cyl(sg, 0.03, 0.03, 1.15, '#5A5A66', 0.55, 0.575, 0, 8);
@@ -9943,24 +9944,33 @@ const World = (() => {
         pods[role] = pod;
       }
     }
+    // Refaz o tampo, a base e a faixa da ilha para `len` metros de comprimento (z local do desk: 0 = borda de trás) e mescla numa malha só.
+    // Descarta a geometria mesclada anterior (a das caixas arredondadas é compartilhada em geoCache e não é descartada).
+    function buildPodDesk(pod, len) {
+      const d = pod.desk, I = L.island, shared = new Set(geoCache.values());
+      d.scale.set(1, 1, 1); d.updateMatrix();
+      for (const c of d.children.slice()) { d.remove(c); if (c.geometry && !shared.has(c.geometry)) c.geometry.dispose(); }
+      const zc = len / 2;
+      rb(d, I.tableWidth, 0.06, len, '#EAC9A0', 0, D.deskHeight - 0.03, zc, 0.06);
+      rb(d, 0.9, D.deskHeight - 0.06, len - 0.12, '#C99869', 0, (D.deskHeight - 0.06) / 2, zc, 0.05);
+      rb(d, 0.05, 0.035, len - 0.12, ROLES[pod.role].color, 0, D.deskHeight + 0.012, zc, 0.015);
+      pruneCasters(d); mergeScope(d);
+      pod.item.mode = -1; shadowGate.request(); // força reaplicar o realce do modo edição nas malhas novas
+    }
     function setPodRows(pod, rows) {
       if (rows <= pod.rows) return;
       const toLen = podLen(rows);
       pod.rows = rows; pod.from = pod.len; pod.to = toLen; pod.t = 0;
-      pod.top.geometry = roundedBox(L.island.tableWidth, 0.06, toLen, 0.06);
-      pod.base.geometry = roundedBox(0.9, D.deskHeight - 0.06, toLen - 0.12, 0.05);
-      pod.strip.geometry = roundedBox(0.05, 0.035, toLen - 0.12, 0.015);
+      buildPodDesk(pod, toLen); pod.desk.scale.z = Math.max(0.001, pod.from / toLen); // já nasce no tamanho de partida (sem um quadro no final)
       podFoot(pod);
       rebuildNav();
     }
     function updatePods(dt) {
       for (const role in pods) {
         const p = pods[role]; if (p.t >= 1) continue;
-        p.t = Math.min(1, p.t + dt / 0.7);
+        p.t = Math.min(1, p.t + dt / POD_GROW_S);
         p.len = p.from + (p.to - p.from) * easeInOut(p.t);
-        const k = p.len / p.to, zc = p.len / 2 - HZ;
-        p.top.scale.z = k; p.base.scale.z = k; p.strip.scale.z = k;
-        p.top.position.z = p.base.position.z = p.strip.position.z = zc;
+        p.desk.scale.z = Math.max(0.001, p.len / p.to); // a sombra recalcula pelo isBusy (pods.t < 1), sem request por quadro
       }
       let mx = 0; for (const r in pods) mx = Math.max(mx, pods[r].len); setRug(mx);
     }
@@ -10003,6 +10013,7 @@ const World = (() => {
       if (animate) mergeScope(set.group); // D4: a mesa extra (#80) criada em tempo de execução é mesclada ao nascer; as iniciais entram na mesclagem do móvel
       if (animate) { set.group.scale.setScalar(0.001); pops.push(o); }
       setPodRows(pods[role], Math.floor(st.index / 2) + 1);
+      if (animate && pods[role].t < 1) o.pop = -(1 - pods[role].t) * POD_GROW_S / POP_S; // V1-65: o conjunto só surge quando o tampo chegou (senão o monitor flutua)
       rebuildNav();
     }
     function registerLeaderStation(st) {
@@ -10051,8 +10062,8 @@ const World = (() => {
     }
     function updatePops(dt) {
       for (let i = pops.length - 1; i >= 0; i--) {
-        const o = pops[i]; o.pop = Math.min(1, o.pop + dt / 0.55);
-        o.set.group.scale.setScalar(Math.max(0.001, easeOutBack(o.pop)));
+        const o = pops[i]; o.pop = Math.min(1, o.pop + dt / POP_S);
+        o.set.group.scale.setScalar(o.pop <= 0 ? 0.001 : Math.max(0.001, easeOutBack(o.pop))); // pop < 0: espera a mesa terminar de crescer
         if (o.pop >= 1) { o.set.group.scale.setScalar(1); pops.splice(i, 1); }
       }
     }
