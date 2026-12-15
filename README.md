@@ -1,175 +1,182 @@
-# Escritório de Agentes (plugin do Claude Code)
+[English](README.md) | [Português (Brasil)](README.pt-BR.md)
 
-![Escritório de Agentes: veja o que as suas sessões e sub-agentes do Claude Code estão fazendo, num escritório 3D](imagens/01-hero.png)
+# Office: a 3D workspace for your Claude Code agents
 
-Um escritório 3D no navegador que mostra, em tempo real, o que as suas sessões e sub-agentes do Claude Code estão fazendo. Por ele você também responde perguntas, aprova permissões e manda instruções às sessões.
+![Office: see what your Claude Code sessions and subagents are doing, in a 3D workspace](imagens/01-hero.png)
 
-> Projeto independente. Não é afiliado, patrocinado nem aprovado pela Anthropic. "Claude" e "Claude Code" são marcas da Anthropic.
+Office is a 3D workspace in your browser that shows, in real time, what your Claude Code sessions and subagents are doing. You can also use it to answer questions, approve permissions, and send instructions to your sessions. "Escritório" is Portuguese for "office", which is where the `/escritorio` command gets its name.
 
-Este repositório é só de distribuição: contém o pacote estável do plugin, sem o histórico de desenvolvimento. A documentação está em português do Brasil.
+> Independent project. It is not affiliated with, sponsored by, or endorsed by Anthropic. "Claude" and "Claude Code" are trademarks of Anthropic.
 
-## Requisitos
+The interface comes in English and Portuguese. The browser tab picks the language from your browser's language, and the **PT | EN** switch at the top right changes it. The plugin has its own setting: see [Language](plugin/README.md#language).
 
-| Item | Detalhe |
+This repository is for distribution only: it contains the stable plugin package, without the development history. The documentation is available in English and Portuguese (see the links at the top of this page).
+
+## Requirements
+
+| Item | Detail |
 |---|---|
-| Sistema | **Windows é o sistema suportado.** macOS e Linux são experimentais. O lançador de sessões ("Nova sessão" e encerramento) existe só no Windows. |
-| Claude Code | versão 2.1.275 ou mais nova, com suporte a plugins. |
-| Node.js | Node.js 18 ou mais novo, no PATH (https://nodejs.org/). O servidor local roda com ele. |
-| Navegador | qualquer navegador atual. |
-| Internet | não é preciso para o escritório: o Three.js vem embutido na página. A internet só é usada pelo Kanban opcional (GitHub) e pela checagem de versão nova (veja [PRIVACIDADE.md](PRIVACIDADE.md)). |
+| System | **Windows is the supported system.** macOS and Linux are experimental. The session launcher (starting and ending sessions from the office) exists only on Windows. |
+| Claude Code | version 2.1.275 or newer, with plugin support. |
+| Node.js | Node.js 18 or newer, on your PATH (https://nodejs.org/). The local server runs on it. |
+| Browser | any current browser. |
+| Internet | not needed for the office: Three.js is embedded in the page. The internet is used only by the optional Kanban board (GitHub) and the new-version check (see [PRIVACY.md](PRIVACY.md)). |
 
-## Instalação
+## Installation
 
 ```bash
 claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace
 claude plugin install escritorio-agentes@escritorio-agentes
 ```
 
-Para fixar uma versão, use a tag: `claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace#v1.0.2`.
+To pin a version, use the tag: `claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace#v1.1.0`.
 
-Depois de instalar, abra uma sessão nova do Claude Code (ou rode `/reload-plugins`).
+After installing, open a new Claude Code session (or run `/reload-plugins`).
 
-## Atualização
+## Updating
 
-**Pelo escritório.** No escritório ao vivo, o selo `v<versão>` mostra a versão em uso. Quando há uma versão mais nova, aparece "nova: X" e o botão **Atualizar**. O botão ↻ verifica de novo. O clique em Atualizar abre uma confirmação que mostra os comandos; nada roda antes de você confirmar.
+**From the office.** In the live office, the `v<version>` badge shows the version in use. When a newer version exists, "new: X" and an **Update** button appear. The ↻ button checks again. Clicking Update opens a confirmation that shows the commands; nothing runs until you confirm.
 
-![Selo da versão em uso, aviso de versão nova e botão Atualizar no topo do escritório](imagens/07-atualizacao.png)
+![Version badge, new-version notice, and Update button at the top of the office](imagens/07-atualizacao.png)
 
-**Por comandos.**
+**With commands.**
 
 ```bash
 claude plugin marketplace update escritorio-agentes
 claude plugin update escritorio-agentes@escritorio-agentes
 ```
 
-**Depois de atualizar** (pelo botão ou pelos comandos): reinicie o servidor do escritório (veja [Encerrar o servidor](#encerrar-o-servidor)) e rode `/reload-plugins` no Claude Code, ou abra uma sessão nova. Sem reiniciar, o servidor antigo continua no ar.
+**After updating** (with the button or the commands): restart the office server (see [Stop the server](#stop-the-server)) and run `/reload-plugins` in Claude Code, or open a new session. Without a restart, the old server stays up.
 
-## Primeiro uso
+## First use
 
-1. Numa sessão do Claude Code, rode `/escritorio` ou clique em **🏢 Abrir escritório** (na faixa acima do campo de mensagem).
-2. O plugin sobe o servidor local (porta 37821) e abre o escritório do **projeto da sessão** no navegador. O projeto é a raiz git da pasta (ou a pasta atual, sem git). Cada projeto tem o seu escritório e o seu layout de móveis.
+1. In a Claude Code session, run `/escritorio` (or `/office`) or click **🏢 Open office**, in the strip above the message box.
+2. The plugin starts the local server (port 37821) and opens the office for the **session's project** in your browser. The project is the git root of the folder (or the current folder, without git). Each project has its own office and its own furniture layout.
 
-O chip no topo do escritório mostra o modo:
+The chip at the top of the office shows the mode:
 
-- **Ao vivo** (verde): conectado ao servidor; as suas sessões aparecem como personagens.
-- **Reconectando…**: sem conexão com o servidor; ele tenta de novo.
-- **Demo**: simulação local, nada vem de sessões reais. É o que abre quando o servidor não consegue subir. Veja [Solução de problemas](#solução-de-problemas).
-- **Sem acesso**, **Sem token**, **Sem projeto** e **Offline**: o escritório ao vivo não conseguiu falar com o servidor. Abra de novo pelo `/escritorio` ou pelo botão 🏢.
+- **Live** (green): connected to the server; your sessions appear as characters.
+- **Reconnecting…**: no connection to the server; it keeps trying.
+- **Demo**: a local simulation; nothing comes from real sessions. This is what opens when the server can't start. See [Troubleshooting](#troubleshooting).
+- **No access**, **No token**, **No project**, and **Offline**: the live office couldn't talk to the server. Open it again with `/escritorio` or the 🏢 button.
 
-## Uso
+## Usage
 
-![Sessões e sub-agentes como personagens, com crachás de Gerente (GP) e líder (LT) e linhas tracejadas do líder até os sub-agentes](imagens/02-personagens.png)
+![Sessions and subagents as characters, with Project Manager (PM) and Tech Lead (TL) badges and dashed lines from the lead to its subagents](imagens/02-personagens.png)
 
-*Cada sessão é um personagem com crachá de função e de modelo. As linhas tracejadas ligam o líder aos seus sub-agentes.*
+*Each session is a character with a role badge and a model badge. Dashed lines connect the lead to its subagents.*
 
-### Gerente de Projeto
+### Project Manager
 
-`/escritorio` abre o escritório e torna a sessão o **Gerente de Projeto (GP)** do projeto: ela vai para a mesa do Gerente, com o selo GP, e recebe um manual do papel (orquestrar sem implementar, levar as decisões ao usuário). Se outra sessão já for o GP, o plugin pergunta antes de trocar ("Sim, assumir" ou "Não, ficar como LT"); sem resposta em 90 segundos, nada muda.
+On screen the badges are **PM** and **TL**. The command arguments `gp` and `lt` are the Portuguese initials for Project Manager and Tech Lead.
 
-![Painel de um agente: estado, modelo, líder, card, consumo de contexto, atividade ao vivo e campo para enviar instruções](imagens/05-painel-agente.png)
+`/escritorio` opens the office and makes the session the project's **Project Manager (PM)**: it moves to the Project Manager's desk, gets the PM badge, and receives a manual for the role (orchestrate without implementing, bring decisions to the user). If another session is already the Project Manager, the plugin asks before switching ("Yes, take over" or "No, stay Tech Lead"); with no answer in 90 seconds, nothing changes.
 
-*Clique num personagem para abrir o painel dele: contexto usado, atividade ao vivo e o campo de instruções.*
+![An agent's panel: state, model, lead, board card, context usage, live activity, and a field to send instructions](imagens/05-painel-agente.png)
 
-- `/escritorio lt`: abre o escritório sem promover, volta a sessão a LT e guarda a preferência do projeto (o comando e o botão deixam de promover).
-- `/escritorio gp`: promove de novo e apaga a preferência.
-- No painel do agente, o botão **Voltar a LT** desliga o papel e **Tornar Gerente** o liga.
+*Click a character to open its panel: context used, live activity, and the instruction field.*
 
-### Perguntas, permissões e decisões pelo escritório
+- `/escritorio lt` (or `tl`): opens the office without promoting, returns the session to Tech Lead (TL), and saves the project's preference (the command and the button stop promoting).
+- `/escritorio gp` (or `pm`): promotes again and clears the preference.
+- `/office` does the same as `/escritorio`.
+- In the agent panel, **Back to Tech Lead** turns the role off and **Make Project Manager** turns it on.
 
-![Sala de vidro: cartões de pergunta, de permissão com Permitir e Negar e de decisão com opção recomendada](imagens/03-sala-de-vidro.png)
+### Questions, permissions, and decisions through the office
 
-*Os três tipos de pedido que esperam por você: pergunta, permissão e decisão.*
+![Glass room: question cards, a permission card with Allow and Deny, and a decision card with a recommended option](imagens/03-sala-de-vidro.png)
 
-Tudo o que espera por você aparece no escritório (na "sala de vidro", no personagem de quem pediu) e no chat. **Vale a primeira resposta:** se você responde no chat, a pergunta fecha no escritório, e o contrário também.
+*The three kinds of requests that wait for you: question, permission, and decision.*
 
-- **Permissões:** o cartão tem os botões **Permitir** e **Negar**.
-- **Perguntas** (`AskUserQuestion`) e as ferramentas do plugin `PerguntarAoUsuario` (qualquer agente, inclusive sub-agentes em segundo plano, pergunta e espera; prazo padrão de 10 minutos) e `PedirDecisao` (2 a 4 opções com descrição e uma recomendada; prazo padrão de 15 minutos). Vencido o prazo, a ferramenta devolve "sem resposta".
-- **"Esperando o usuário":** quando a caixa de "próximo passo" do Claude Desktop ou um fim de turno com pergunta deixa a sessão parada, o pedido também aparece no escritório. Responder lá envia o texto como mensagem à sessão.
-- A aba **🙋 Decisões** lista os pedidos pendentes.
-- **Modos auto, bypass e dontAsk não geram cartão de permissão.** É o esperado: nesses modos o próprio Claude Code já decide.
+Everything that waits for you appears in the office (in the "glass room", next to the character that asked) and in the chat. **First answer wins**: if you answer in the chat, the question closes in the office, and the other way around.
 
-### Ferramentas que só o app do Claude aprova
+- **Permissions:** the card has **Allow** and **Deny** buttons.
+- **Questions** (`AskUserQuestion`) and the plugin tools `PerguntarAoUsuario` ("ask the user"; any agent, including background subagents, asks and waits; default timeout of 10 minutes) and `PedirDecisao` ("request a decision"; 2 to 4 options with a description and one recommended; default timeout of 15 minutes). When the timeout passes, the tool returns "sem resposta" (no answer).
+- **Waiting for you**: when the Claude Desktop "next step" box, or a turn that ends with a question, leaves the session waiting, the request also appears in the office. Answering there sends the text to the session as a message.
+- The **🙋 Decisions** tab lists the pending requests.
+- **Auto, bypass, and dontAsk modes don't produce permission cards.** That's expected: in those modes Claude Code already decides.
 
-`start_session` (abrir uma sessão nova) e `ExitPlanMode` só aceitam aprovação na tela do app do Claude. No escritório aparece o cartão **🚪 Nova sessão: aprove no app**, sem Permitir/Negar, com o botão **Abrir no app do Claude** (no app desktop). As demais ferramentas `mcp__ccd_*` (como `update_plan` e `wrap_up`) têm Permitir/Negar no escritório.
+### Tools only the Claude app can approve
 
-Abrir sessão só funciona quando o pedido é **digitado no próprio app do Claude**. O texto digitado no escritório entra na sessão como mensagem do plugin, e o app recusa abrir sessão nesse caso; o escritório mostra um aviso. Isso é uma regra do app, e o plugin não a contorna.
+`start_session` (open a new session) and `ExitPlanMode` can only be approved on the Claude app's own screen. The office shows the **🚪 New session: approve in the app** card, without Allow/Deny, with an **Open in the Claude app** button (in the desktop app). The other `mcp__ccd_*` tools (such as `update_plan` and `wrap_up`) get Allow/Deny in the office.
 
-### Lançador de sessões (só no Windows)
+Opening a session works only when the request is **typed in the Claude app itself**. Text typed in the office enters the session as a plugin message, and the app refuses to open a session in that case; the office shows a notice. This is an app rule, and the plugin doesn't work around it.
 
-**➕ Nova sessão** abre uma janela de terminal com o Claude na pasta de um projeto, com um prompt inicial. Cada sessão só abre por um clique seu em "Abrir sessão". O escritório também encerra as sessões que ele abriu: **⏹ Encerrar sessão** (pede o `/exit`) e, se ela não sair em 20 segundos, **Forçar encerramento**, que pede confirmação. O servidor remove `ANTHROPIC_API_KEY` e `ANTHROPIC_AUTH_TOKEN` do ambiente dessas sessões, então elas usam o seu login, não uma chave de API. Em macOS e Linux esses botões ficam escondidos.
+### Session launcher (Windows only)
 
-![Diálogo Nova sessão com projeto, nome, prompt inicial, modelo e effort](imagens/06-nova-sessao.png)
+**➕ New session** opens a terminal window with Claude in a project folder, with an initial prompt. Each session opens only when you click **Open session**. The office also ends the sessions it opened: **⏹ End session** (it asks for `/exit`) and, if the session doesn't exit within 20 seconds, **Force quit**, which asks for confirmation. The server removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the environment of these sessions, so they use your login, not an API key. On macOS and Linux these buttons are hidden.
 
-### Kanban opcional (GitHub Project)
+![New session dialog with project, name, initial prompt, model, and effort](imagens/06-nova-sessao.png)
 
-![Quadro Kanban do GitHub Project com cards em colunas](imagens/04-kanban.png)
+### Optional Kanban (GitHub Project)
 
-*O quadro mostra os cards do GitHub Project nas colunas do Project (dados fictícios).*
+![Kanban board of a GitHub Project with cards in columns](imagens/04-kanban.png)
 
-O escritório mostra o GitHub Project do repositório como quadro Kanban. Sem credencial do GitHub, o quadro fica local. Para ligar:
+*The board shows the GitHub Project's cards in the Project's columns (sample data).*
+
+The office shows the repository's GitHub Project as a Kanban board. Without GitHub credentials, the board stays local. To connect it to GitHub:
 
 ```bash
 gh auth login
 gh auth refresh -s project
 ```
 
-Para limitar o acesso, crie um token dedicado (PAT clássico) e passe-o na variável `ESCRITORIO_GH_TOKEN`; sem ela, o servidor usa o token do `gh`, que pode ter escopos bem mais amplos. O servidor só chama `api.github.com/graphql`.
+To limit access, create a dedicated token (classic PAT) and pass it in the `ESCRITORIO_GH_TOKEN` variable; without it, the server uses the `gh` token, which can have much broader scopes. The server only calls `api.github.com/graphql`.
 
-- `read:project`: o quadro fica somente leitura.
-- `project`: permite mover cards e gravar papel e agente.
-- Criar e editar issues pelo quadro exige também `public_repo` (repositório público) ou `repo` (privado).
-- Repositório privado exige `repo` até para ler as issues.
+- `read:project`: the board is read-only.
+- `project`: lets you move cards and save role and agent.
+- Creating and editing issues from the board also requires `public_repo` (public repository) or `repo` (private).
+- A private repository requires `repo` even to read issues.
 
-`/card 15` vincula a sessão ao card #15 do quadro; `/card 0` desvincula.
+`/card 15` links the session to card #15 on the board; `/card 0` (or `/card none`) unlinks it.
 
-### Perfis de agentes
+### Agent profiles
 
-O plugin traz 6 perfis, que viram os tipos `escritorio-agentes:office-*`. O botão **🎭 Elenco** mostra os perfis disponíveis no projeto.
+The plugin ships 6 profiles, which become the `escritorio-agentes:office-*` types. The **🎭 Cast** button shows the profiles available in the project.
 
-| Perfil | Papel | Modelo | Ferramentas |
+| Profile | Role | Model | Tools |
 |---|---|---|---|
-| `office-pesquisador` | pesquisa | Haiku | só leitura e web |
-| `office-arquiteto` | tech lead | Opus | só leitura e web |
-| `office-dev-front` | front-end | Sonnet | leitura, edição e Bash |
-| `office-dev-back` | back-end | Sonnet | leitura, edição e Bash |
-| `office-qa` | QA | Sonnet | leitura e Bash (sem edição) |
-| `office-devops` | DevOps | Sonnet | leitura, edição e Bash |
+| `office-pesquisador` | research | Haiku | read-only and web |
+| `office-arquiteto` | tech lead | Opus | read-only and web |
+| `office-dev-front` | front-end | Sonnet | read, edit, and Bash |
+| `office-dev-back` | back-end | Sonnet | read, edit, and Bash |
+| `office-qa` | QA | Sonnet | read and Bash (no edit) |
+| `office-devops` | DevOps | Sonnet | read, edit, and Bash |
 
-Referência completa das ferramentas e dos comandos: [plugin/README.md](plugin/README.md).
+Full reference for the tools and commands: [plugin/README.md](plugin/README.md).
 
-## Segurança e privacidade
+## Security and privacy
 
-- [SECURITY.md](SECURITY.md): como relatar uma vulnerabilidade. Use o *private vulnerability reporting* do GitHub neste repositório (aba **Security**, **Report a vulnerability**), nunca uma issue pública.
-- [PRIVACIDADE.md](PRIVACIDADE.md): o que é gravado, o que fica só na memória e o que sai da máquina.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability. Use GitHub's *private vulnerability reporting* in this repository (the **Security** tab, **Report a vulnerability**), never a public issue.
+- [PRIVACY.md](PRIVACY.md): what is written to disk, what stays only in memory, and what leaves the machine.
 
-Em resumo: o servidor só aceita conexões de `127.0.0.1` e exige um token; não há telemetria; nada é enviado a servidores do projeto.
+In short: the server only accepts connections from `127.0.0.1` and requires a token; there is no telemetry; nothing is sent to any server run by this project.
 
-## Solução de problemas
+## Troubleshooting
 
-### Encerrar o servidor
+### Stop the server
 
-Vários problemas se resolvem reiniciando o servidor. Ele sobe de novo no próximo `/escritorio`. Ele também sai sozinho depois de 60 minutos sem sessões ao vivo nem navegadores abertos.
+Restarting the server fixes many problems. It starts again on the next `/escritorio`. It also exits on its own after 60 minutes with no live sessions and no open browsers.
 
 PowerShell (Windows):
 
 ```powershell
-$porta = if ($env:ESCRITORIO_PORT) { $env:ESCRITORIO_PORT } elseif (Test-Path "$HOME\.escritorio-agentes\porta") { (Get-Content "$HOME\.escritorio-agentes\porta").Trim() } else { 37821 }
+$port = if ($env:ESCRITORIO_PORT) { $env:ESCRITORIO_PORT } elseif (Test-Path "$HOME\.escritorio-agentes\porta") { (Get-Content "$HOME\.escritorio-agentes\porta").Trim() } else { 37821 }
 $t = (Get-Content "$HOME\.escritorio-agentes\token").Trim()
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$porta/api/shutdown" -Headers @{ Authorization = "Bearer $t" }
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/shutdown" -Headers @{ Authorization = "Bearer $t" }
 ```
 
 sh (macOS, Linux):
 
 ```sh
-PORTA=${ESCRITORIO_PORT:-$(cat ~/.escritorio-agentes/porta 2>/dev/null || echo 37821)}
-curl -X POST -H "Authorization: Bearer $(cat ~/.escritorio-agentes/token)" "http://127.0.0.1:$PORTA/api/shutdown"
+PORT=${ESCRITORIO_PORT:-$(cat ~/.escritorio-agentes/porta 2>/dev/null || echo 37821)}
+curl -X POST -H "Authorization: Bearer $(cat ~/.escritorio-agentes/token)" "http://127.0.0.1:$PORT/api/shutdown"
 ```
 
-Se o servidor não responder, feche o processo `node` que roda `server/index.mjs` do plugin (Gerenciador de Tarefas no Windows; `pkill -f "server/index.mjs"` no macOS e no Linux).
+If the server doesn't respond, close the `node` process that runs the plugin's `server/index.mjs` (Task Manager on Windows; `pkill -f "server/index.mjs"` on macOS and Linux).
 
-### A porta 37821 está ocupada
+### Port 37821 is in use
 
-Mensagem: "A porta 37821 está em uso por outro programa, então o servidor do escritório não pode subir. Feche esse programa ou escolha outra porta: escreva o número (1024 a 65535) no arquivo ~/.escritorio-agentes/porta ou defina ESCRITORIO_PORT, e abra o Claude Code de novo." Descubra quem usa a porta (a mensagem mostra a porta efetiva; os comandos abaixo usam a padrão, 37821):
+Message (in English; in Portuguese if the plugin's language is Portuguese, see [Language](plugin/README.md#language)): "Port 37821 is in use by another program, so the local server can't start. Close that program or pick another port: write the number (1024 to 65535) in the file ~/.escritorio-agentes/porta or set ESCRITORIO_PORT, then reopen Claude Code." Find out what is using the port (the message shows the effective port; the commands below use the default, 37821):
 
 ```powershell
 Get-NetTCPConnection -LocalPort 37821 | Select-Object OwningProcess
@@ -180,7 +187,7 @@ Get-Process -Id <OwningProcess>
 lsof -i :37821
 ```
 
-Se for uma cópia antiga do escritório, encerre-a como acima. Se for outro programa que você não quer fechar, troque a porta do escritório:
+If it's an old copy of the office, stop it as shown above. If it's another program you don't want to close, change the office's port:
 
 ```powershell
 Set-Content -Path "$HOME\.escritorio-agentes\porta" -Value 40123
@@ -190,91 +197,91 @@ Set-Content -Path "$HOME\.escritorio-agentes\porta" -Value 40123
 echo 40123 > ~/.escritorio-agentes/porta
 ```
 
-Use um número de 1024 a 65535. A variável de ambiente `ESCRITORIO_PORT`, se existir, vence o arquivo; valor inválido é ignorado. Se já houver um servidor do escritório de pé na porta antiga, encerre-o (ele sobe de novo na nova) e abra o Claude Code. Não é preciso declarar a porta nova em lugar nenhum.
+Use a number from 1024 to 65535. The `ESCRITORIO_PORT` environment variable, if set, wins over the file; an invalid value is ignored. If an office server is already running on the old port, stop it (it starts again on the new one) and open Claude Code. You don't need to declare the new port anywhere.
 
-### O servidor não sobe
+### The server doesn't start
 
-Mensagem: "O servidor do escritório não respondeu em 5 s (porta 37821). Rode "node <pasta do plugin>/server/index.mjs" num terminal para ver o erro." Faça isso: o terminal mostra o motivo. O servidor também sai com erro se a porta estiver ocupada.
+Message: "The local server did not respond within 5 s (port 37821). Run "node <plugin folder>/server/index.mjs" in a terminal to see the error." Do that: the terminal shows the reason. The server also exits with an error if the port is in use.
 
-### Node.js ausente ou antigo
+### Node.js missing or too old
 
-Mensagens: "O Escritório de Agentes precisa do Node.js 18 ou mais novo, que não foi encontrado no PATH" ou "O Node.js instalado é antigo demais". Confira com `node --version`, instale ou atualize em https://nodejs.org/ e **abra o Claude Code de novo** (o PATH só vale para processos novos).
+Messages: "The Office plugin needs Node.js 18 or newer, which was not found on your PATH" or "The installed Node.js is too old". Check with `node --version`, install or update from https://nodejs.org/, and **open Claude Code again** (a new PATH only applies to new processes).
 
-### O escritório abriu em modo Demo e eu esperava Ao vivo
+### The office opened in Demo mode and I expected Live
 
-O Demo abre quando o servidor não sobe. O `/escritorio` mostra, antes do texto, a causa (Node ausente ou antigo, porta ocupada, servidor que não respondeu). Resolva a causa e rode `/escritorio` de novo: ele tenta outra vez.
+Demo opens when the server doesn't start. Before its usual text, `/escritorio` shows the cause (Node.js missing or too old, port in use, server that didn't respond). Fix the cause and run `/escritorio` again: it will try again.
 
-### O chip mostra "Reconectando…", "Offline", "Sem acesso" ou "Sem token"
+### The chip shows "Reconnecting…", "Offline", "No access", or "No token"
 
-- **Reconectando…** e **Offline**: o servidor parou ou não responde. Rode `/escritorio` para subi-lo de novo.
-- **Sem acesso** (o servidor recusou o token) e **Sem token**: a aba não tem o token, que só vem no link aberto pelo plugin. Abra o escritório pelo `/escritorio` ou pelo botão 🏢, não por um endereço salvo.
+- **Reconnecting…** and **Offline**: the server stopped or isn't responding. Run `/escritorio` to start it again.
+- **No access** (the server rejected the token) and **No token**: the tab doesn't have the token, which only comes in the link the plugin opens. Open the office with `/escritorio` or the 🏢 button, not from a saved address.
 
-### O Kanban está "somente leitura" ou sem escopo
+### The Kanban board is "read-only" or missing a scope
 
-Mensagens do quadro e o que fazer:
+Board messages and what to do:
 
-- "O token só tem read:project: o quadro fica somente leitura." Use um token com o escopo `project` (veja [Kanban opcional](#kanban-opcional-github-project)).
-- "Falta o escopo project no gh. Rode: gh auth refresh -s project".
-- "O token do gh foi recusado. Rode gh auth login."
-- "GitHub desconectado: instale o gh e rode gh auth login."
-- "Este repositório git não tem remote origin." / "O remote origin não é do GitHub." / "Este repositório não tem GitHub Project ligado.": o Kanban precisa de um repositório com `origin` no GitHub e um Project. Sem isso, use o quadro local.
-- "Sem conexão com o GitHub; mostrando o último estado salvo.": o quadro volta ao normal quando a rede voltar.
+- "The token only has read:project, so the board is read-only." Use a token with the `project` scope (see [Optional Kanban](#optional-kanban-github-project)).
+- "The gh token is missing the project scope. Run: gh auth refresh -s project"
+- "The gh token was rejected. Run gh auth login."
+- "GitHub is disconnected: install gh and run gh auth login."
+- "This git repository has no remote origin." / "The remote origin isn't on GitHub." / "This repository has no GitHub Project linked.": the Kanban board needs a repository with `origin` on GitHub and a Project. Without that, use the local board.
+- "No connection to GitHub; showing the last saved state.": the board goes back to normal when the network returns.
 
-### As ferramentas do plugin não carregam
+### The plugin's tools don't load
 
-Sintoma: `PerguntarAoUsuario` e `PedirDecisao` ausentes (desde a v1.0.0 elas entram pelo hook `tool.list`; o antigo `escritorio-agentes: listing their tools failed` vinha do `$.tool.register` e não deve mais aparecer; plugin antigo ainda mostra). O plugin registra a falta no log de debug (`claude --debug`) e no escritório (`plugin.aviso`). Rode `/reload-plugins` ou abra uma sessão nova. Se persistir, confira a versão com `claude plugin list` e atualize.
+Symptom: `PerguntarAoUsuario` and `PedirDecisao` are missing (since v1.0.0 they load through the `tool.list` hook; the old `escritorio-agentes: listing their tools failed` came from `$.tool.register` and should no longer appear; an old plugin still shows it). The plugin logs the problem in the debug log (`claude --debug`) and in the office (`plugin.aviso`). Run `/reload-plugins` or open a new session. If it persists, check the version with `claude plugin list` and update.
 
-### Não aparece cartão de permissão
+### No permission card appears
 
-Em modo auto, bypass ou dontAsk o Claude Code já decide a permissão, então não há o que aprovar. É o esperado. Para ver os cartões, use o modo padrão.
+In auto, bypass, or dontAsk mode Claude Code already decides the permission, so there is nothing to approve. That's expected. To see the cards, use the default mode.
 
-### "Abrir sessão" não funciona pelo escritório
+### "Open session" doesn't work from the office
 
-Veja [Ferramentas que só o app do Claude aprova](#ferramentas-que-só-o-app-do-claude-aprova): digite o pedido no app do Claude e aprove o cartão lá.
+See [Tools only the Claude app can approve](#tools-only-the-claude-app-can-approve): type the request in the Claude app and approve the card there.
 
-### Sem navegador (WSL, Linux sem desktop)
+### No browser (WSL, Linux without a desktop)
 
-Se o plugin não consegue abrir o navegador, o `/escritorio` mostra um endereço `http://127.0.0.1:<porta>/abrir/...` na resposta (a porta é a sua; sem configuração, 37821) (vale uma vez, por 10 min). Copie e abra no navegador. Se expirar, rode `/escritorio link` para gerar outro (ele não abre nada, só mostra o endereço). No WSL, instalar o `wslu` (que traz o `wslview`) é opcional e faz o navegador do Windows abrir sozinho.
+If the plugin can't open the browser, `/escritorio` shows a one-time address, `http://127.0.0.1:<port>/abrir/...`, in its response. It is valid for 10 minutes, and `<port>` is the port you configured (37821 by default). Copy it into your browser. If it expires, run `/escritorio link` to get another one; that command only shows the address and opens nothing. On WSL, installing `wslu` (which provides `wslview`) is optional and makes the Windows browser open on its own.
 
-## Desinstalação completa
+## Full uninstall
 
-Siga a ordem: o servidor precisa parar **antes** do uninstall, porque ele continua no ar depois dele (e só sairia sozinho após 60 minutos sem sessões ao vivo nem navegadores abertos) e o comando de parada precisa do token.
+Follow the steps in order. Stop the server **before** you uninstall: it keeps running afterwards (it exits on its own only after 60 minutes with no live sessions and no open browsers), and the command that stops it needs the token.
 
-1. **Pare o servidor.** A forma suportada é `POST /api/shutdown` com o token no cabeçalho `Authorization: Bearer <token>`. Os comandos abaixo leem o arquivo e enviam o token direto, sem mostrá-lo na tela.
+1. **Stop the server.** The supported way is `POST /api/shutdown` with the token in the `Authorization: Bearer <token>` header. The commands below read the file and send the token directly, without showing it on screen.
 
    PowerShell (Windows):
 
    ```powershell
-   $porta = if ($env:ESCRITORIO_PORT) { $env:ESCRITORIO_PORT } elseif (Test-Path "$HOME\.escritorio-agentes\porta") { (Get-Content "$HOME\.escritorio-agentes\porta").Trim() } else { 37821 }
+   $port = if ($env:ESCRITORIO_PORT) { $env:ESCRITORIO_PORT } elseif (Test-Path "$HOME\.escritorio-agentes\porta") { (Get-Content "$HOME\.escritorio-agentes\porta").Trim() } else { 37821 }
    $t = (Get-Content "$HOME\.escritorio-agentes\token").Trim()
-   Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$porta/api/shutdown" -Headers @{ Authorization = "Bearer $t" }
+   Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/api/shutdown" -Headers @{ Authorization = "Bearer $t" }
    ```
 
    sh (macOS, Linux):
 
    ```sh
-   PORTA=${ESCRITORIO_PORT:-$(cat ~/.escritorio-agentes/porta 2>/dev/null || echo 37821)}
-   curl -X POST -H "Authorization: Bearer $(cat ~/.escritorio-agentes/token)" "http://127.0.0.1:$PORTA/api/shutdown"
+   PORT=${ESCRITORIO_PORT:-$(cat ~/.escritorio-agentes/porta 2>/dev/null || echo 37821)}
+   curl -X POST -H "Authorization: Bearer $(cat ~/.escritorio-agentes/token)" "http://127.0.0.1:$PORT/api/shutdown"
    ```
 
-   Alternativa: encerrar o processo `node` que escuta na sua porta (use o `$porta` ou o `$PORTA` definido acima; sem configuração, é a 37821).
+   Alternative: end the `node` process that listens on your port (use the `$port` or `$PORT` defined above; with no configuration, it's 37821).
 
    ```powershell
-   Get-NetTCPConnection -LocalPort $porta -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
+   Get-NetTCPConnection -LocalPort $port -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
    ```
 
    ```sh
-   kill $(lsof -ti :$PORTA)
+   kill $(lsof -ti :$PORT)
    ```
 
-2. **Desinstale o plugin e remova o marketplace:**
+2. **Uninstall the plugin and remove the marketplace:**
 
    ```bash
    claude plugin uninstall escritorio-agentes@escritorio-agentes
    claude plugin marketplace remove escritorio-agentes
    ```
 
-3. **Apague a pasta de dados `~/.escritorio-agentes/`.** Ela guarda o `token` de acesso ao servidor local, o `cwds.json` (as pastas de trabalho lembradas), os papéis (quem é o Gerente de Projeto), os vínculos com Projects do GitHub, o cache do Kanban de cada projeto (títulos, descrições e responsáveis dos cards) e, se existirem, cópias de segurança. Nada ali expira sozinho. Detalhes em [PRIVACIDADE.md](PRIVACIDADE.md).
+3. **Delete the data folder `~/.escritorio-agentes/`.** It holds the access `token` for the local server, `cwds.json` (the remembered working folders), the roles (who the Project Manager is), the links to GitHub Projects, each project's Kanban cache (card titles, descriptions, and assignees) and, if they exist, backups. Nothing there expires on its own. Details in [PRIVACY.md](PRIVACY.md).
 
    PowerShell (Windows):
 
@@ -288,9 +295,9 @@ Siga a ordem: o servidor precisa parar **antes** do uninstall, porque ele contin
    rm -rf ~/.escritorio-agentes
    ```
 
-   Se você definiu `ESCRITORIO_DIR`, apague a pasta que ele indica.
+   If you set `ESCRITORIO_DIR`, delete the folder it points to.
 
-4. **Opcional: limpe o cache do plugin.** O Claude Code guarda uma cópia do plugin em `~/.claude/plugins/cache/`. Confira o nome real da pasta com `ls ~/.claude/plugins/cache` (PowerShell: `Get-ChildItem "$HOME\.claude\plugins\cache"`) e apague a do escritório (`escritorio-agentes`, a pasta do marketplace):
+4. **Optional: clear the plugin cache.** Claude Code keeps a copy of the plugin in `~/.claude/plugins/cache/`. Check the real folder name with `ls ~/.claude/plugins/cache` (PowerShell: `Get-ChildItem "$HOME\.claude\plugins\cache"`) and delete the office's folder (`escritorio-agentes`, the marketplace folder):
 
    ```powershell
    Remove-Item -Recurse -Force "$HOME\.claude\plugins\cache\escritorio-agentes"
@@ -300,24 +307,23 @@ Siga a ordem: o servidor precisa parar **antes** do uninstall, porque ele contin
    rm -rf ~/.claude/plugins/cache/escritorio-agentes
    ```
 
-5. **Confira o `~/.claude/settings.json`.** O `uninstall` e o `marketplace remove` costumam limpar `enabledPlugins` (a entrada `escritorio-agentes@escritorio-agentes`) e `extraKnownMarketplaces` (a entrada `escritorio-agentes`). Confira e remova, se ainda existirem.
+5. **Check `~/.claude/settings.json`.** `uninstall` and `marketplace remove` usually clean up `enabledPlugins` (the `escritorio-agentes@escritorio-agentes` entry) and `extraKnownMarketplaces` (the `escritorio-agentes` entry). Check, and remove them if they still exist.
 
-6. **Opcional:** limpe os dados do site `127.0.0.1:<porta>` no navegador (a porta que você usa; a padrão é 37821; o `localStorage` guarda o layout dos móveis) e a variável `ESCRITORIO_GH_TOKEN`, se você a criou.
+6. **Optional:** clear the site data for `127.0.0.1:<port>` in your browser (the port you use; the default is 37821; `localStorage` stores the furniture layout) and the `ESCRITORIO_GH_TOKEN` variable, if you created it.
 
-## Limites conhecidos
+## Known limitations
 
-- O escritório é local: só mostra as sessões do Claude Code desta máquina e só funciona com o servidor no ar.
-- A porta padrão é 37821. Se outro programa a usa, troque-a no arquivo `~/.escritorio-agentes/porta` ou em `ESCRITORIO_PORT` (veja "A porta 37821 está ocupada"); sem isso o escritório não sobe.
-- macOS e Linux são experimentais; não há lançador de sessões fora do Windows.
-- Abrir sessão exige o pedido digitado no app do Claude e a aprovação nele.
-- O plugin não renomeia o chat da sessão: o papel "Gerente de Projeto" aparece só no escritório.
-- Um token do GitHub com só `read:project` deixa o Kanban somente leitura.
-- Só há português do Brasil.
+- The office is local: it only shows the Claude Code sessions on this machine and only works while the server is running.
+- The default port is 37821. If another program uses it, change it in the file `~/.escritorio-agentes/porta` or in `ESCRITORIO_PORT` (see "Port 37821 is in use"); otherwise the office won't start.
+- macOS and Linux are experimental; there is no session launcher outside Windows.
+- Opening a session requires the request to be typed in the Claude app and approved there.
+- The plugin doesn't rename the session's chat: the "Project Manager" role appears only in the office.
+- A GitHub token with only `read:project` makes the Kanban board read-only.
 
-## Mais informações
+## More information
 
-- Uso e ferramentas do plugin: [plugin/README.md](plugin/README.md)
-- Mudanças por versão: [CHANGELOG.md](CHANGELOG.md)
-- Segurança e como relatar uma vulnerabilidade: [SECURITY.md](SECURITY.md)
-- Privacidade, o que é gravado e o que sai da máquina: [PRIVACIDADE.md](PRIVACIDADE.md)
-- Licença: [LICENSE](LICENSE) (MIT) e [NOTICE](NOTICE)
+- Plugin usage and tools: [plugin/README.md](plugin/README.md)
+- Changes by version: [CHANGELOG.md](CHANGELOG.md)
+- Security and how to report a vulnerability: [SECURITY.md](SECURITY.md)
+- Privacy, what is written to disk, and what leaves the machine: [PRIVACY.md](PRIVACY.md)
+- License: [LICENSE](LICENSE) (MIT) and [NOTICE](NOTICE)

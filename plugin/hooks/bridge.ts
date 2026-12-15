@@ -1,4 +1,5 @@
 // Lógica pura do canal de volta (sem `$`): testável com `claude plugin test`.
+import { idiomaAtual, tr } from './idioma'
 
 export type Answers = Record<string, string>
 export type RaceResult<T> = { from: 'chat'; value: T } | { from: 'office'; answers: Answers }
@@ -325,7 +326,7 @@ const lt = (s: string): string => (s.length > MAX_LINE ? `${s.slice(0, MAX_LINE)
 function capPreview(all: DiffLine[]): DiffLine[] {
   if (all.length <= MAX_PREVIEW) return all.map(l => ({ kind: l.kind, text: lt(l.text) }))
   const head = all.slice(0, MAX_PREVIEW - 1).map(l => ({ kind: l.kind, text: lt(l.text) }))
-  head.push({ kind: 'hunk', text: `… mais ${all.length - (MAX_PREVIEW - 1)} linhas` })
+  head.push({ kind: 'hunk', text: tr('… mais {n} linhas', { n: all.length - (MAX_PREVIEW - 1) }) })
   return head
 }
 
@@ -386,7 +387,7 @@ export function buildFile(tool: string, input: Record<string, unknown>, out?: un
     let removed = 0
     edits.forEach((ed, i) => {
       const d = fromPair(ed?.old_string, ed?.new_string)
-      all.push({ kind: 'hunk', text: `@@ edição ${i + 1}/${edits.length} @@` }, ...d.all)
+      all.push({ kind: 'hunk', text: `@@ ${tr('edição@@trecho do diff')} ${i + 1}/${edits.length} @@` }, ...d.all)
       added += d.added
       removed += d.removed
     })
@@ -395,7 +396,7 @@ export function buildFile(tool: string, input: Record<string, unknown>, out?: un
   if (tool === 'NotebookEdit') {
     const path = str(input.notebook_path)
     if (!path) return null
-    if (input.edit_mode === 'delete') return { path, change: 'modify', added: 0, removed: 1, preview: [{ kind: 'hunk', text: 'célula removida' }] }
+    if (input.edit_mode === 'delete') return { path, change: 'modify', added: 0, removed: 1, preview: [{ kind: 'hunk', text: tr('célula removida') }] }
     const d = fromPair('', input.new_source)
     return { path, change: 'modify', added: d.added, removed: 0, preview: capPreview(d.all) }
   }
@@ -458,15 +459,90 @@ export function projectFromRoot(root: string): OfficeProject {
 }
 
 
-// K5 (/card N): argumento do comando. "15" ou "#15" vincula; "0", "-" ou "nenhum" desvincula; vazio é ajuda.
+// K5 (/card N): argumento do comando. "15" ou "#15" vincula; "0", "-", "nenhum", "desvincular", "none" ou "unlink" desvincula; vazio é ajuda (V1-74: none e unlink).
 export type CardArg = { kind: 'link'; number: number } | { kind: 'unlink' } | { kind: 'help' } | { kind: 'invalid'; text: string }
 export function parseCardArg(args: string): CardArg {
   const t = String(args ?? '').trim()
   if (!t) return { kind: 'help' }
-  if (/^(0|-|nenhum|desvincular)$/i.test(t)) return { kind: 'unlink' }
+  if (/^(0|-|nenhum|desvincular|none|unlink)$/i.test(t)) return { kind: 'unlink' }
   const m = /^#?(\d{1,7})$/.exec(t)
   if (m) return { kind: 'link', number: Number(m[1]) }
   return { kind: 'invalid', text: t.slice(0, 40) }
+}
+
+// V1-75 (#293): erro que o servidor devolve em POST /api/board/link, no idioma do plugin. Em português: o `error` como veio (ou "o servidor
+// respondeu {status}"). Em inglês: traduz por `errorCode`/`errorParams` (um parâmetro pode ser outra mensagem { cod, params, texto }); sem código,
+// com código desconhecido, parâmetro faltando ou aninhamento fundo demais, cai em "o servidor respondeu {status}" (nunca na frase em português).
+// Cada entrada: a MESMA frase e as MESMAS {variaveis} do catálogo do servidor (server/mensagens.mjs); dev/servidor-idioma-test.mjs confere.
+// Cobre tudo que a rota pode devolver: 400/401/403/404/409/413/500 genéricos, os erros do corpo e TODAS as mensagens que o quadro (403) pode ter.
+type MapaErro = Record<string, (p: Record<string, unknown>) => string>
+export const ERROS_SERVIDOR: MapaErro = {
+  'geral.host-recusado': (p) => tr('host/origin recusado', p),
+  'geral.token-invalido': (p) => tr('token ausente ou inválido', p),
+  'geral.corpo-grande': (p) => tr('corpo grande demais', p),
+  'geral.json-invalido': (p) => tr('JSON inválido', p),
+  'geral.detalhe': (p) => tr('{detalhe}', p),
+  'geral.project-invalido': (p) => tr('project inválido', p),
+  'sessao.id-invalido': (p) => tr('sessionId inválido', p),
+  'sessao.desconhecida-ou-encerrada': (p) => tr('sessão desconhecida ou encerrada', p),
+  'kanban.quadro-nao-ligado': (p) => tr('O quadro deste projeto não está ligado ao GitHub.', p),
+  'kanban.number-invalido': (p) => tr('number inválido', p),
+  'kanban.card-nao-achei': (p) => tr('Não achei o card #{n} neste Project.', p),
+  'kanban.informe-key-number': (p) => tr('informe key ou number', p),
+  'kanban.card-nao-encontrado': (p) => tr('card não encontrado', p),
+  'kanban.somente-leitura': (p) => tr('O token só tem read:project: o quadro fica somente leitura.', p),
+  'kanban.limite-quase': (p) => tr('Limite de uso do GitHub quase esgotado; volta às {hora}.', p),
+  'kanban.fila-aviso': (p) => tr('{enviadas}.', p),
+  'kanban.fila-aviso-falhas': (p) => tr('{enviadas}; {falhas}.', p),
+  'kanban.fila-enviada-1': (p) => tr('1 alteração feita offline foi enviada', p),
+  'kanban.fila-enviada-n': (p) => tr('{n} alterações feitas offline foram enviadas', p),
+  'kanban.fila-falha-1': (p) => tr('1 não pôde ser aplicada', p),
+  'kanban.fila-falha-n': (p) => tr('{n} não puderam ser aplicadas', p),
+  'kanban.gh-desconectado': (p) => tr('GitHub desconectado: instale o gh e rode gh auth login.', p),
+  'kanban.offline': (p) => tr('Sem conexão com o GitHub; mostrando o último estado salvo.', p),
+  'kanban.offline-http': (p) => tr('Sem conexão com o GitHub; mostrando o último estado salvo. (GitHub {status})', p),
+  'kanban.token-recusado': (p) => tr('O token do gh foi recusado. Rode gh auth login.', p),
+  'kanban.limite-uso': (p) => tr('O GitHub pediu para esperar um pouco (limite de uso).', p),
+  'kanban.acesso-negado': (p) => tr('O GitHub negou o acesso (403).', p),
+  'kanban.falta-escopo': (p) => tr('Falta o escopo project no gh. Rode: gh auth refresh -s project', p),
+  'kanban.erro-github': (p) => tr('Erro do GitHub: {detalhe}', p),
+  'kanban.project-nao-achado': (p) => tr('Não encontrei o Project no GitHub (ou o token não tem acesso a ele).', p),
+  'kanban.repo-nao-achei': (p) => tr('Não achei o repositório no GitHub.', p),
+  'kanban.issue-nao-confirmada': (p) => tr('O GitHub não confirmou a criação da issue.', p),
+  'kanban.entrada-nao-confirmada': (p) => tr('O GitHub não confirmou a entrada no Project.', p),
+  'kanban.rascunho-nao-criado': (p) => tr('O GitHub não criou o rascunho no Project.', p),
+  'kanban.item-nao-lido': (p) => tr('Não consegui ler o item criado.', p),
+  'kanban.sem-titulo': (p) => tr('(sem título)', p),
+}
+const ERRO_PROFUNDIDADE_MAX = 4
+const ehObjeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+function traduzirErro(cod: unknown, params: unknown, prof: number): string | null {
+  if (prof > ERRO_PROFUNDIDADE_MAX || typeof cod !== 'string' || !Object.prototype.hasOwnProperty.call(ERROS_SERVIDOR, cod)) return null
+  const p: Record<string, unknown> = {}
+  if (ehObjeto(params)) {
+    for (const k of Object.keys(params)) {
+      const v = params[k]
+      if (ehObjeto(v)) {
+        const t = typeof v.cod === 'string' ? traduzirErro(v.cod, v.params, prof + 1) : typeof v.texto === 'string' ? v.texto : null // sem código: texto de fora, como veio
+        if (t === null) return null
+        p[k] = t
+      } else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') p[k] = v
+    }
+  }
+  const fn = ERROS_SERVIDOR[cod]
+  for (const m of fn({}).matchAll(/\{(\w+)\}/g)) if (!Object.prototype.hasOwnProperty.call(p, m[1])) return null // parâmetro faltando
+  const r = fn(p)
+  return typeof r === 'string' && r ? r : null
+}
+export function erroDoServidor(json: unknown, status: number): string {
+  const generico = (): string => tr('o servidor respondeu {status}', { status })
+  try {
+    const j = ehObjeto(json) ? json : null
+    if (idiomaAtual() !== 'en') return j && typeof j.error === 'string' ? j.error : generico()
+    return (j && traduzirErro(j.errorCode, j.errorParams, 0)) || generico()
+  } catch {
+    return generico()
+  }
 }
 
 // Reenvio do session.start quando o servidor reiniciou e não conhece mais a sessão.
@@ -568,19 +644,20 @@ export const PERGUNTAR_PRAZO_PADRAO_S = 600 // 10 min: abaixo do teto de 20 min 
 export const PERGUNTAR_PRAZO_MIN_S = 1
 export const PERGUNTAR_PRAZO_MAX_S = 1200
 
-export const PERGUNTAR_SCHEMA: Record<string, unknown> = {
+// V1-75 (#293): funções, porque o idioma só é conhecido em tempo de execução (o que o Claude lê sai no idioma do plugin).
+export const perguntarSchema = (): Record<string, unknown> => ({
   type: 'object',
   properties: {
-    pergunta: { type: 'string', description: 'A pergunta ao usuário, objetiva e terminando em ponto de interrogação.' },
-    opcoes: { type: 'array', items: { type: 'string' }, maxItems: 4, description: 'De 2 a 4 respostas possíveis (rótulos curtos). Sem opções, o usuário responde em texto livre.' },
-    header: { type: 'string', description: 'Rótulo curto (até 12 caracteres) ao lado da pergunta.' },
-    prazoSegundos: { type: 'number', description: `Quanto esperar pela resposta, em segundos (padrão ${PERGUNTAR_PRAZO_PADRAO_S}, máximo ${PERGUNTAR_PRAZO_MAX_S}). Vencido, a ferramenta devolve "sem resposta".` },
+    pergunta: { type: 'string', description: tr('A pergunta ao usuário, objetiva e terminando em ponto de interrogação.') },
+    opcoes: { type: 'array', items: { type: 'string' }, maxItems: 4, description: tr('De 2 a 4 respostas possíveis (rótulos curtos). Sem opções, o usuário responde em texto livre.') },
+    header: { type: 'string', description: tr('Rótulo curto (até 12 caracteres) ao lado da pergunta.') },
+    prazoSegundos: { type: 'number', description: tr('Quanto esperar pela resposta, em segundos (padrão {padrao}, máximo {maximo}). Vencido, a ferramenta devolve "sem resposta".', { padrao: PERGUNTAR_PRAZO_PADRAO_S, maximo: PERGUNTAR_PRAZO_MAX_S }) },
   },
   required: ['pergunta'],
-}
+})
 
-export const PERGUNTAR_DESCRICAO =
-  'Pergunta algo ao usuário e ESPERA a resposta. Use quando precisar de uma decisão que só o usuário pode dar (escopo, escolha entre alternativas, permissão de risco), em vez de terminar o trabalho com a dúvida no relatório. A pergunta aparece na sala de vidro do Escritório de Agentes (e no chat do Claude); vale a primeira resposta. Se o prazo vencer, devolve "sem resposta": então siga pela opção mais segura e registre a pendência no relatório final.'
+export const perguntarDescricao = (): string =>
+  tr('Pergunta algo ao usuário e ESPERA a resposta. Use quando precisar de uma decisão que só o usuário pode dar (escopo, escolha entre alternativas, permissão de risco), em vez de terminar o trabalho com a dúvida no relatório. A pergunta aparece na sala de vidro do Escritório de Agentes (e no chat do Claude); vale a primeira resposta. Se o prazo vencer, devolve "sem resposta": então siga pela opção mais segura e registre a pendência no relatório final.')
 
 export type Pergunta = { pergunta: string; opcoes: string[]; header: string; prazoMs: number }
 
@@ -588,7 +665,7 @@ export type Pergunta = { pergunta: string; opcoes: string[]; header: string; pra
 export function parsePergunta(input: unknown): Pergunta | { erro: string } {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const pergunta = typeof i.pergunta === 'string' ? i.pergunta.trim() : ''
-  if (!pergunta) return { erro: 'Informe "pergunta" (texto não vazio).' }
+  if (!pergunta) return { erro: tr('Informe "pergunta" (texto não vazio).') }
   const opcoes = (Array.isArray(i.opcoes) ? i.opcoes : [])
     .filter((o): o is string => typeof o === 'string' && o.trim() !== '')
     .map(o => o.trim().slice(0, 120))
@@ -671,15 +748,15 @@ export function linhasDoPainel(pergunta: string, contexto: string | undefined, o
 
 // Texto devolvido ao sub-agente.
 export function respostaTexto(p: Pergunta, o: AskOutcome<string>): string {
-  if (o.from === 'chat') return `Resposta do usuário (no chat): ${o.value}`
+  if (o.from === 'chat') return tr('Resposta do usuário (no chat): {valor}', { valor: o.value })
   if (o.from === 'office') {
     const v = o.answers[p.pergunta] ?? Object.values(o.answers)[0] ?? ''
-    return `Resposta do usuário (no escritório): ${v}`
+    return tr('Resposta do usuário (no escritório): {valor}', { valor: v })
   }
   const s = Math.round(p.prazoMs / 1000)
   return o.from === 'timeout'
-    ? `Sem resposta do usuário em ${s} s. Siga pela opção mais segura e registre esta pendência no relatório final.`
-    : 'Sem resposta: não há como perguntar ao usuário agora (sem escritório aberto e sem diálogo no chat). Siga pela opção mais segura e registre esta pendência no relatório final.'
+    ? tr('Sem resposta do usuário em {s} s. Siga pela opção mais segura e registre esta pendência no relatório final.', { s })
+    : tr('Sem resposta: não há como perguntar ao usuário agora (sem escritório aberto e sem diálogo no chat). Siga pela opção mais segura e registre esta pendência no relatório final.')
 }
 
 // ---------------------------------------------------------------------------
@@ -691,33 +768,40 @@ export const PEDIR_PRAZO_PADRAO_S = 900 // 15 min: abaixo do teto de 20 min de u
 export const PEDIR_PRAZO_MIN_S = 1
 export const PEDIR_PRAZO_MAX_S = 1200
 
-export const PEDIR_SCHEMA: Record<string, unknown> = {
+export const pedirSchema = (): Record<string, unknown> => ({
   type: 'object',
   properties: {
-    pergunta: { type: 'string', maxLength: 600, description: 'A decisão pedida ao usuário, objetiva (ex.: "Aprova X ou Y?").' },
+    pergunta: { type: 'string', maxLength: 600, description: tr('A decisão pedida ao usuário, objetiva (ex.: "Aprova X ou Y?").') },
     opcoes: {
       type: 'array',
       minItems: 2,
       maxItems: 4,
-      description: 'De 2 a 4 alternativas. Cada uma com um rótulo curto e, se ajudar, uma descrição com o que muda.',
+      description: tr('De 2 a 4 alternativas. Cada uma com um rótulo curto e, se ajudar, uma descrição com o que muda.'),
       items: {
         type: 'object',
         properties: {
-          rotulo: { type: 'string', maxLength: 120, description: 'Rótulo curto da opção.' },
-          descricao: { type: 'string', maxLength: 300, description: 'O que essa opção implica (opcional).' },
+          rotulo: { type: 'string', maxLength: 120, description: tr('Rótulo curto da opção.') },
+          descricao: { type: 'string', maxLength: 300, description: tr('O que essa opção implica (opcional).') },
         },
         required: ['rotulo'],
       },
     },
-    recomendada: { type: 'string', description: 'O rótulo (exatamente como em "opcoes") da opção que você recomenda (opcional).' },
-    contexto: { type: 'string', maxLength: 1000, description: 'Por que a decisão é necessária e o que está em jogo (opcional).' },
-    prazoSegundos: { type: 'number', description: `Quanto esperar pela resposta, em segundos (padrão ${PEDIR_PRAZO_PADRAO_S}, máximo ${PEDIR_PRAZO_MAX_S}). Vencido, a ferramenta devolve "sem resposta".` },
+    recomendada: { type: 'string', description: tr('O rótulo (exatamente como em "opcoes") da opção que você recomenda (opcional).') },
+    contexto: { type: 'string', maxLength: 1000, description: tr('Por que a decisão é necessária e o que está em jogo (opcional).') },
+    prazoSegundos: { type: 'number', description: tr('Quanto esperar pela resposta, em segundos (padrão {padrao}, máximo {maximo}). Vencido, a ferramenta devolve "sem resposta".', { padrao: PEDIR_PRAZO_PADRAO_S, maximo: PEDIR_PRAZO_MAX_S }) },
   },
   required: ['pergunta', 'opcoes'],
-}
+})
 
-export const PEDIR_DESCRICAO =
-  'Pede uma DECISÃO ao usuário, com 2 a 4 opções (cada uma com descrição) e, se quiser, uma recomendada, e ESPERA a resposta. É a forma de o Gerente de Projeto e os LTs levarem decisões ao usuário: use-a no lugar de perguntar em texto no fim da resposta ("Aprova X ou Y?"). O pedido aparece na sala de vidro do Escritório de Agentes (e no chat do Claude), o usuário escolhe uma opção ou escreve a própria resposta, e vale a primeira resposta. Se o prazo vencer, devolve "sem resposta": então siga pela opção mais segura e registre a pendência no relatório.'
+export const pedirDescricao = (): string =>
+  tr('Pede uma DECISÃO ao usuário, com 2 a 4 opções (cada uma com descrição) e, se quiser, uma recomendada, e ESPERA a resposta. É a forma de o Gerente de Projeto e os LTs levarem decisões ao usuário: use-a no lugar de perguntar em texto no fim da resposta ("Aprova X ou Y?"). O pedido aparece na sala de vidro do Escritório de Agentes (e no chat do Claude), o usuário escolhe uma opção ou escreve a própria resposta, e vale a primeira resposta. Se o prazo vencer, devolve "sem resposta": então siga pela opção mais segura e registre a pendência no relatório.')
+
+// V1-75 (#293): as duas ferramentas como o hook `tool.list` as entrega ao pool. Função (o texto sai no idioma do plugin, só conhecido
+// em tempo de execução: chame depois de `resolverIdioma`). #41: entram no pool de todos os agentes (inclusive sub-agentes em segundo plano); fora do ToolSearch.
+export const toolsSpec = () => [
+  { name: PERGUNTAR_NAME, description: perguntarDescricao(), inputSchema: perguntarSchema(), isDeferred: false },
+  { name: PEDIR_NAME, description: pedirDescricao(), inputSchema: pedirSchema(), isDeferred: false },
+]
 
 export type Decisao = { pergunta: string; opcoes: { rotulo: string; descricao: string }[]; recomendada: number | null; contexto: string; prazoMs: number }
 
@@ -725,14 +809,14 @@ export type Decisao = { pergunta: string; opcoes: { rotulo: string; descricao: s
 export function parseDecisao(input: unknown): Decisao | { erro: string } {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const pergunta = typeof i.pergunta === 'string' ? i.pergunta.trim() : ''
-  if (!pergunta) return { erro: 'Informe "pergunta" (texto não vazio).' }
+  if (!pergunta) return { erro: tr('Informe "pergunta" (texto não vazio).') }
   const opcoes: { rotulo: string; descricao: string }[] = []
   for (const o of Array.isArray(i.opcoes) ? i.opcoes : []) {
     const r = typeof o === 'string' ? o : o && typeof o === 'object' && typeof (o as Record<string, unknown>).rotulo === 'string' ? ((o as Record<string, unknown>).rotulo as string) : ''
     const d = o && typeof o === 'object' && typeof (o as Record<string, unknown>).descricao === 'string' ? ((o as Record<string, unknown>).descricao as string) : ''
     if (r.trim()) opcoes.push({ rotulo: r.trim().slice(0, 120), descricao: d.trim().slice(0, 300) })
   }
-  if (opcoes.length < 2 || opcoes.length > 4) return { erro: `Informe "opcoes" com de 2 a 4 alternativas (vieram ${opcoes.length}), cada uma com "rotulo".` }
+  if (opcoes.length < 2 || opcoes.length > 4) return { erro: tr('Informe "opcoes" com de 2 a 4 alternativas (vieram {n}), cada uma com "rotulo".', { n: opcoes.length }) }
   const rec = typeof i.recomendada === 'string' ? i.recomendada.trim().toLowerCase() : ''
   const idx = rec ? opcoes.findIndex(o => o.rotulo.toLowerCase() === rec) : -1
   const contexto = typeof i.contexto === 'string' ? i.contexto.trim().slice(0, 1000) : ''
@@ -743,17 +827,17 @@ export function parseDecisao(input: unknown): Decisao | { erro: string } {
 
 // `questions[]` do contrato (§1.5) para o servidor/escritório.
 export function decisaoQuestions(d: Decisao): { question: string; header: string; multiSelect: false; options: { label: string; description: string }[] }[] {
-  return [{ question: d.pergunta, header: 'Decisão', multiSelect: false, options: d.opcoes.map(o => ({ label: o.rotulo, description: o.descricao })) }]
+  return [{ question: d.pergunta, header: tr('Decisão'), multiSelect: false, options: d.opcoes.map(o => ({ label: o.rotulo, description: o.descricao })) }]
 }
 
 // Texto devolvido ao agente que pediu a decisão.
 export function respostaDecisao(d: Decisao, o: AskOutcome<string>): string {
-  if (o.from === 'chat') return `Decisão do usuário (chat): ${o.value}`
-  if (o.from === 'office') return `Decisão do usuário (escritório): ${o.answers[d.pergunta] ?? Object.values(o.answers)[0] ?? ''}`
+  if (o.from === 'chat') return tr('Decisão do usuário (chat): {valor}', { valor: o.value })
+  if (o.from === 'office') return tr('Decisão do usuário (escritório): {valor}', { valor: o.answers[d.pergunta] ?? Object.values(o.answers)[0] ?? '' })
   const s = Math.round(d.prazoMs / 1000)
   return o.from === 'timeout'
-    ? `Sem resposta do usuário em ${s} s. Siga pela opção mais segura (ou pela recomendada) e registre esta pendência no relatório final.`
-    : 'Sem resposta: não há como perguntar ao usuário agora (sem escritório aberto e sem diálogo no chat). Siga pela opção mais segura e registre esta pendência no relatório final.'
+    ? tr('Sem resposta do usuário em {s} s. Siga pela opção mais segura (ou pela recomendada) e registre esta pendência no relatório final.', { s })
+    : tr('Sem resposta: não há como perguntar ao usuário agora (sem escritório aberto e sem diálogo no chat). Siga pela opção mais segura e registre esta pendência no relatório final.')
 }
 
 // "Esperando o usuário" (kind waiting). Sinal 1: caixa de próximo passo do Claude Desktop (`mcp__ccd_turn__wrap_up` com `ask`).
@@ -829,13 +913,13 @@ export type CommandResult = { command: 'model' | 'compact' | 'exit'; ok: boolean
 
 // Decide o resultado do /model com o modelo lido antes e depois. `ok` só se mudou (e não contradiz o pedido) ou se já era o pedido.
 export function modelOutcome(want: string, before: string, after: string, text?: string): CommandResult {
-  if (!after) return { command: 'model', ok: false, error: 'não consegui ler o modelo depois do comando' }
+  if (!after) return { command: 'model', ok: false, error: tr('não consegui ler o modelo depois do comando') }
   const eq = sameModel(want, after)
   if (after !== before && eq !== false) return { command: 'model', ok: true, model: after }
   if (after === before && eq === true) return { command: 'model', ok: true, model: after }
   const dica = text ? ` (${String(text).replace(/\s+/g, ' ').slice(0, 80)})` : ''
-  if (after !== before) return { command: 'model', ok: false, model: after, error: `o modelo mudou para ${after}, não para "${want}"` }
-  return { command: 'model', ok: false, model: after, error: `o modelo continua ${after || 'o mesmo'}${dica}` }
+  if (after !== before) return { command: 'model', ok: false, model: after, error: tr('o modelo mudou para {modelo}, não para "{pedido}"', { modelo: after, pedido: want }) }
+  return { command: 'model', ok: false, model: after, error: tr('o modelo continua {modelo}{dica}', { modelo: after || tr('o mesmo'), dica }) }
 }
 
 // --- Handoff pedido à sessão (L6, #145) ------------------------------------------------------
@@ -920,7 +1004,7 @@ export function isCompactIndisponivel(err: unknown): boolean {
 // última compactação manual/do plugin do líder; skip = veto. Sem nenhuma observação não há confirmação: runCompactCommand devolve erro.
 export type CompactSeen = { skip: string | null } | null
 export function compactVeto(seen: CompactSeen): string | null {
-  return seen && seen.skip ? 'um hook vetou a compactação' + ' (' + seen.skip.slice(0, 60) + ')' : null
+  return seen && seen.skip ? tr('um hook vetou a compactação') + ' (' + seen.skip.slice(0, 60) + ')' : null
 }
 
 // Corrida com prazo: nunca deixa a promessa sem tratamento nem a instrução pendurada.
@@ -931,13 +1015,13 @@ export function raceDeadline<T>(p: Promise<T>, deadline: Promise<void>): Promise
       value => { if (!done) { done = true; resolve({ ok: true, value }) } },
       err => { if (!done) { done = true; resolve({ ok: false, error: errText(err) }) } },
     )
-    deadline.then(() => { if (!done) { done = true; resolve({ ok: false, error: 'o comando não terminou no prazo', timeout: true }) } }, () => {})
+    deadline.then(() => { if (!done) { done = true; resolve({ ok: false, error: tr('o comando não terminou no prazo'), timeout: true }) } }, () => {})
   })
 }
 
 export function errText(err: unknown): string {
   const m = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
-  const t = (m || 'erro desconhecido').replace(/\s+/g, ' ')
+  const t = (m || tr('erro desconhecido')).replace(/\s+/g, ' ')
   return t.length > 300 ? t.slice(0, 300) + '…' : t // V1-30: o erro do engine aparece inteiro (cortava em 160)
 }
 
@@ -1091,7 +1175,7 @@ export function resolvePort(envVal: unknown, fileVal: unknown): { port: number; 
   const fonte = (v: unknown, nome: string): number | null => {
     if (v === undefined || v === null || String(v).trim() === '') return null
     const n = parsePort(v)
-    if (n === null) avisos.push(`Porta inválida em ${nome} (${String(v).trim().slice(0, 20)}): use um inteiro de 1024 a 65535. Ignorada.`)
+    if (n === null) avisos.push(tr('Porta inválida em {nome} ({valor}): use um inteiro de 1024 a 65535. Ignorada.', { nome, valor: String(v).trim().slice(0, 20) }))
     return n
   }
   const port = fonte(envVal, 'ESCRITORIO_PORT') ?? fonte(fileVal, '~/.escritorio-agentes/porta') ?? DEFAULT_PORT
@@ -1128,13 +1212,13 @@ export type Problem = 'sem-node' | 'node-antigo' | 'porta-ocupada' | 'nao-subiu'
 export function problemMessage(p: Problem, port: number = DEFAULT_PORT): string {
   switch (p) {
     case 'sem-node':
-      return `O Escritório de Agentes precisa do Node.js ${NODE_MIN_MAJOR} ou mais novo, que não foi encontrado no PATH. Instale em ${NODE_URL} e abra o Claude Code de novo.`
+      return tr('O Escritório de Agentes precisa do Node.js {min} ou mais novo, que não foi encontrado no PATH. Instale em {url} e abra o Claude Code de novo.', { min: NODE_MIN_MAJOR, url: NODE_URL })
     case 'node-antigo':
-      return `O Node.js instalado é antigo demais: o Escritório de Agentes precisa do Node.js ${NODE_MIN_MAJOR} ou mais novo. Atualize em ${NODE_URL} e abra o Claude Code de novo.`
+      return tr('O Node.js instalado é antigo demais: o Escritório de Agentes precisa do Node.js {min} ou mais novo. Atualize em {url} e abra o Claude Code de novo.', { min: NODE_MIN_MAJOR, url: NODE_URL })
     case 'porta-ocupada':
-      return `A porta ${port} está em uso por outro programa, então o servidor do escritório não pode subir. Feche esse programa ou escolha outra porta: escreva o número (1024 a 65535) no arquivo ~/.escritorio-agentes/porta ou defina ESCRITORIO_PORT, e abra o Claude Code de novo.`
+      return tr('A porta {porta} está em uso por outro programa, então o servidor do escritório não pode subir. Feche esse programa ou escolha outra porta: escreva o número (1024 a 65535) no arquivo ~/.escritorio-agentes/porta ou defina ESCRITORIO_PORT, e abra o Claude Code de novo.', { porta: port })
     default:
-      return `O servidor do escritório não respondeu em 5 s (porta ${port}). Rode "node <pasta do plugin>/server/index.mjs" num terminal para ver o erro.`
+      return tr('O servidor do escritório não respondeu em 5 s (porta {porta}). Rode "node <pasta do plugin>/server/index.mjs" num terminal para ver o erro.', { porta: port })
   }
 }
 
@@ -1173,13 +1257,13 @@ export function promptSource(origin: { kind?: string; name?: string } | null | u
 // ---------------------------------------------------------------------------
 
 export type GpModo = 'abrir' | 'lt' | 'gp' | 'po' | 'link'
-// Argumento do /escritorio: vazio abre (e promove, salvo preferência); `lt` abre sem promover e rebaixa; `gp` força a promoção;
+// Argumento do /escritorio: vazio abre (e promove, salvo preferência); `lt` abre sem promover e rebaixa; `gp` força a promoção (V1-74, #292: `tl` vale como `lt` e `pm` como `gp`);
 // `po` (V1-47, #224) abre e marca a sessão como Product Owner (sem gravar a preferência `semGp`, que é do `lt`).
 // `link` (#269) só gera um endereço de uso único para abrir à mão (WSL, Linux sem desktop): não abre nada nem promove a GP.
 export function parseGpArg(args: string): GpModo {
   const a = String(args ?? '').trim().toLowerCase()
-  if (a === 'lt') return 'lt'
-  if (a === 'gp') return 'gp'
+  if (a === 'lt' || a === 'tl') return 'lt' // V1-74 (#292): tl = Tech Lead e pm = Project Manager, as siglas em inglês de lt e gp
+  if (a === 'gp' || a === 'pm') return 'gp'
   if (a === 'po') return 'po'
   if (a === 'link') return 'link'
   return 'abrir'
@@ -1205,9 +1289,11 @@ export function gerenteAtual(sessions: unknown, selfId: string): { id: string | 
   return { id, self: id === selfId }
 }
 
-export const GP_PERGUNTA = 'Já existe um Gerente de Projeto neste projeto. Esta sessão assume o papel?'
-export const GP_SIM = 'Sim, assumir'
-export const GP_NAO = 'Não, ficar como LT'
+// Textos da pergunta de assumir o papel: funções, porque o idioma só é conhecido em tempo de execução. Quem compara a resposta usa o mesmo texto que exibiu.
+export const gpPergunta = (): string => tr('Já existe um Gerente de Projeto neste projeto. Esta sessão assume o papel?')
+export const gpSim = (): string => tr('Sim, assumir')
+export const gpNao = (): string => tr('Não, ficar como LT')
+export const gpCabecalho = (): string => tr('Gerente de Projeto')
 export const GP_PRAZO_MS = 90000
 
 export const GP_SECTION_ID = 'escritorio-agentes:gerente'
@@ -1215,42 +1301,42 @@ export const GP_SECTION_ID = 'escritorio-agentes:gerente'
 // Manual do GP (injetado em prompt.compose enquanto a sessão for GP e devolvido como contexto ao promover).
 // Genérico: vale para qualquer projeto de quem instalar o plugin.
 export function manualGerente(projeto: string, sessionId = ''): string {
-  const nome = String(projeto || 'este projeto').slice(0, 80)
+  const nome = String(projeto || tr('este projeto')).slice(0, 80)
   return [
-    `# Manual do Gerente de Projeto (GP) — ${nome}`,
+    tr('# Manual do Gerente de Projeto (GP) — {nome}', { nome }),
     '',
-    `Esta sessão é o Gerente de Projeto de "${nome}" no Escritório de Agentes${sessionId ? ` (id da sessão: ${sessionId})` : ''}. Você orquestra; não implementa.`,
+    tr('Esta sessão é o Gerente de Projeto de "{nome}" no Escritório de Agentes{sessao}. Você orquestra; não implementa.', { nome, sessao: sessionId ? tr(' (id da sessão: {id})', { id: sessionId }) : '' }),
     '',
-    '## Seu papel',
-    '- Orquestre: quebre o trabalho em cards, mantenha o board (ou a lista de cards) em dia e acompanhe cada frente. Não escreva código de feature você mesmo: delegue a um LT.',
-    '- Leve as decisões ao usuário pela ferramenta `PedirDecisao` do escritório. Se ela não estiver disponível, pergunte em texto com opções numeradas.',
+    tr('## Seu papel'),
+    tr('- Orquestre: quebre o trabalho em cards, mantenha o board (ou a lista de cards) em dia e acompanhe cada frente. Não escreva código de feature você mesmo: delegue a um LT.'),
+    tr('- Leve as decisões ao usuário pela ferramenta `PedirDecisao` do escritório. Se ela não estiver disponível, pergunte em texto com opções numeradas.'),
     '',
-    '## Líderes Técnicos (LTs)',
-    '- Abra **um LT por feature/card** (atômico): cada LT cuida de um único card.',
-    '- No máximo **2 LTs em paralelo**. Só abra o próximo quando houver vaga.',
-    '- Cada LT conduz: Dev (sub-agente) → QA (sub-agente) → PR → revisão do LT → merge. O QA é obrigatório em mudança de comportamento.',
-    '- Depois do merge, o LT encerra os sub-agentes e avisa "pronto para dispensar"; você o dispensa/arquiva. O próximo card ganha um LT novo, com contexto limpo.',
+    tr('## Líderes Técnicos (LTs)'),
+    tr('- Abra **um LT por feature/card** (atômico): cada LT cuida de um único card.'),
+    tr('- No máximo **2 LTs em paralelo**. Só abra o próximo quando houver vaga.'),
+    tr('- Cada LT conduz: Dev (sub-agente) → QA (sub-agente) → PR → revisão do LT → merge. O QA é obrigatório em mudança de comportamento.'),
+    tr('- Depois do merge, o LT encerra os sub-agentes e avisa "pronto para dispensar"; você o dispensa/arquiva. O próximo card ganha um LT novo, com contexto limpo.'),
     '',
-    '## Como abrir um LT',
-    '- No Claude Desktop, use as ferramentas de sessão do app (`start_session`). O app só abre a sessão direto quando o pedido foi digitado pelo usuário no app. Se o pedido veio do escritório (origem `plugin`) ou de outra sessão, a abertura é recusada: então **proponha a sessão em cartão** (proposta) e avise o usuário de que ele aprova no app (o escritório mostra "Nova sessão: aprove no app"). O `start_session` é aprovado só no app, nunca pelo escritório.',
-    '- No CLI, peça ao usuário para abrir a sessão pelo lançador do escritório (botão "Nova sessão"); ele exige o clique dele.',
+    tr('## Como abrir um LT'),
+    tr('- No Claude Desktop, use as ferramentas de sessão do app (`start_session`). O app só abre a sessão direto quando o pedido foi digitado pelo usuário no app. Se o pedido veio do escritório (origem `plugin`) ou de outra sessão, a abertura é recusada: então **proponha a sessão em cartão** (proposta) e avise o usuário de que ele aprova no app (o escritório mostra "Nova sessão: aprove no app"). O `start_session` é aprovado só no app, nunca pelo escritório.'),
+    tr('- No CLI, peça ao usuário para abrir a sessão pelo lançador do escritório (botão "Nova sessão"); ele exige o clique dele.'),
     '',
-    '## Brief do LT (sempre completo)',
-    '- Papel (LT) e o card único: número/link, descrição e critérios de aceite.',
-    '- Regras do projeto (o CLAUDE.md e o processo de desenvolvimento do repositório).',
-    '- Branch a usar e como nomeá-lo.',
-    '- Quem é o GP (o id da sua sessão) e a quem avisar a cada marco.',
-    '- Pasta ou nota de estado onde o LT registra o andamento.',
-    '- O que é "pronto" (testes passando, QA de acordo, PR aberto, revisado e mesclado) e que, ao terminar, o LT avisa "pronto para dispensar".',
+    tr('## Brief do LT (sempre completo)'),
+    tr('- Papel (LT) e o card único: número/link, descrição e critérios de aceite.'),
+    tr('- Regras do projeto (o CLAUDE.md e o processo de desenvolvimento do repositório).'),
+    tr('- Branch a usar e como nomeá-lo.'),
+    tr('- Quem é o GP (o id da sua sessão) e a quem avisar a cada marco.'),
+    tr('- Pasta ou nota de estado onde o LT registra o andamento.'),
+    tr('- O que é "pronto" (testes passando, QA de acordo, PR aberto, revisado e mesclado) e que, ao terminar, o LT avisa "pronto para dispensar".'),
     '',
-    '## Como abrir um PO (Product Owner)',
-    '- Todo pedido novo do usuário (feature, bug ou ajuste) vai para um **PO**, aberto como **sub-sessão** (`start_session`, não sub-agente), com o título "PO: <assunto>". O PO investiga e cria o card; você não escreve o card.',
-    '- O brief do PO **precisa conter**, numa linha só dela (em qualquer posição do brief), exatamente: `[escritorio:papel=po]`. O escritório lê essa linha no primeiro prompt da sessão e a mostra como PO (selo, cor, crachá e mesa próprios), não como LT. Citada no meio de uma frase ou em prompts seguintes, ela é ignorada.',
-    '- Depois de aberta, o usuário também pode marcar a sessão como PO com `/escritorio po` ou pelo botão "Marcar como PO" no painel do escritório.',
+    tr('## Como abrir um PO (Product Owner)'),
+    tr('- Todo pedido novo do usuário (feature, bug ou ajuste) vai para um **PO**, aberto como **sub-sessão** (`start_session`, não sub-agente), com o título "PO: <assunto>". O PO investiga e cria o card; você não escreve o card.'),
+    tr('- O brief do PO **precisa conter**, numa linha só dela (em qualquer posição do brief), exatamente: `[escritorio:papel=po]`. O escritório lê essa linha no primeiro prompt da sessão e a mostra como PO (selo, cor, crachá e mesa próprios), não como LT. Citada no meio de uma frase ou em prompts seguintes, ela é ignorada.'),
+    tr('- Depois de aberta, o usuário também pode marcar a sessão como PO com `/escritorio po` ou pelo botão "Marcar como PO" no painel do escritório.'),
     '',
-    '## Nome e desligar o papel',
-    '- Se existir a ferramenta do app para renomear a sessão (`set_session_title`), renomeie esta sessão para "Gerente de Projeto · ' + nome + '".',
-    '- O usuário desliga este papel com `/escritorio lt` ou com o botão "Voltar a LT" no painel do escritório.',
+    tr('## Nome e desligar o papel'),
+    tr('- Se existir a ferramenta do app para renomear a sessão (`set_session_title`), renomeie esta sessão para "Gerente de Projeto · {nome}".', { nome }),
+    tr('- O usuário desliga este papel com `/escritorio lt` ou com o botão "Voltar a LT" no painel do escritório.'),
   ].join('\n')
 }
 
@@ -1615,7 +1701,7 @@ export function createConversa() {
 // ---------------------------------------------------------------------------
 export const KEEPALIVE_MIN_PADRAO = 50
 export const KEEPALIVE_MAX_PADRAO = 6
-export const KEEPALIVE_PROMPT = 'Responda só OK, sem pensar e sem ferramentas.'
+export const keepalivePrompt = (): string => tr('Responda só OK, sem pensar e sem ferramentas.')
 
 // ESCRITORIO_KEEPALIVE_MIN: minutos sem request da main até renovar (aceita fração, ex.: 0.05). 0 desliga; vazio ou inválido volta ao padrão.
 export function parseKeepaliveMin(v: unknown): number {
@@ -1690,6 +1776,10 @@ export function linhaTerminal(linha: unknown): boolean {
   const st = statusDaLinha(linha)
   return st !== undefined && STATUS_TERMINAIS.has(st)
 }
+// V1-77 (#299): a linha diz `waiting` (sub que encerrou o turno preso a tarefa em segundo plano)?
+export function linhaEsperando(linha: unknown): boolean {
+  return statusDaLinha(linha) === 'waiting'
+}
 // O fim pela linha foi um sucesso? Só `completed` (killed, stopped, failed... = false).
 export function linhaFimOk(linha: unknown): boolean {
   return statusDaLinha(linha) === 'completed'
@@ -1699,16 +1789,63 @@ export function linhaParada(linha: unknown): boolean {
   const st = statusDaLinha(linha)
   return st !== undefined && STATUS_DE_PARADA.has(st)
 }
-// Fim do turno de um sub-agente: `esperando` se ele está preso a tarefa em segundo plano dele (`status === 'waiting'`),
-// senão `encerrado`. Sem linha utilizável (lista indisponível, recusada, sem o agente ou linha sem `status`/`taskStatus`) vale a reserva:
-// `background_tasks` do último SubagentStop. Linha só com `taskStatus` terminal encerra (mesma noção de terminal da reconciliação).
+// Fim do turno de um sub-agente (V1-77, #299): `esperando` se a linha de `$.agent.list()` diz `waiting`; `encerrado` se a linha é terminal;
+// qualquer outra coisa (linha `running`/`pending`, outro status, sem linha, lista indisponível) vale a reserva: `esperando` se o sub tem
+// tarefa PRÓPRIA pendente. Medido no engine 2.1.345: no `turn.complete` a linha ainda é `running` e só vira `waiting` até ~1,6 s depois.
 export type FimDoSub = 'esperando' | 'encerrado'
 export function fimDoSub(linha: unknown, bgReserva = 0): FimDoSub {
   const st = statusDaLinha(linha)
-  if (st === undefined) return bgReserva > 0 ? 'esperando' : 'encerrado'
-  if (typeof (linha as { status?: unknown } | null)?.status === 'string') return st === 'waiting' ? 'esperando' : 'encerrado'
-  return STATUS_TERMINAIS.has(st) ? 'encerrado' : bgReserva > 0 ? 'esperando' : 'encerrado' // só taskStatus
+  if (st === 'waiting') return 'esperando'
+  if (st !== undefined && STATUS_TERMINAIS.has(st)) return 'encerrado'
+  return bgReserva > 0 ? 'esperando' : 'encerrado'
 }
+// V1-77 (#299): quantas tarefas PRÓPRIAS (de `background_tasks` do SubagentStop, que é da sessão inteira) o sub tem pendentes.
+// Fora: o próprio sub, status terminal, shell de dono conhecido que seja outro (`donoDe` devolve '' para o líder) e subagente que não seja filho dele.
+// Dono desconhecido conta como próprio (a reconciliação corrige em ~4 s).
+export function reservaPropria(tarefas: unknown, agentId: string, donoDe: (id: string) => string | undefined, ehFilho: (id: string) => boolean): number {
+  if (!Array.isArray(tarefas) || !agentId) return 0
+  let n = 0
+  for (const t of tarefas) {
+    const o = t as { id?: unknown; type?: unknown; status?: unknown } | null
+    const id = typeof o?.id === 'string' ? o.id : ''
+    if (id === agentId) continue
+    if (typeof o?.status === 'string' && STATUS_TERMINAIS.has(o.status.toLowerCase())) continue
+    if (String(o?.type ?? '').toLowerCase() === 'subagent') { if (id && ehFilho(id)) n++; continue }
+    const dono = id ? donoDe(id) : undefined
+    if (dono !== undefined && dono !== agentId) continue
+    n++
+  }
+  return Math.min(50, n)
+}
+// V1-77 (#299): dono de cada tarefa em segundo plano (`result.backgroundTaskId` do retorno de qualquer ferramenta; '' = líder). Mapa limitado.
+export const HANDBACK_TOOL = 'SubagentHandback' // ferramenta pela qual o sub entrega o relatório (modo auto)
+export const MAX_DONOS_TAREFA = 300
+export function idDaTarefaEmSegundoPlano(saida: unknown): string | undefined {
+  const id = (saida as { result?: { backgroundTaskId?: unknown } | null } | null | undefined)?.result?.backgroundTaskId
+  return typeof id === 'string' && id ? id.slice(0, 120) : undefined
+}
+export function lembrarDonoDaTarefa(map: Map<string, string>, tarefaId: string, agentId: string): void {
+  map.delete(tarefaId)
+  map.set(tarefaId, agentId)
+  while (map.size > MAX_DONOS_TAREFA) map.delete(map.keys().next().value as string)
+}
+// V1-77 (#299): o retorno da ferramenta `SubagentHandback` foi um sucesso (`result.success === true`; recusa, deny e erro não contam).
+export function handbackEntregue(saida: unknown): boolean {
+  const o = saida as { deny?: unknown; isError?: unknown; result?: { success?: unknown } | null } | null | undefined
+  return !!o && typeof o === 'object' && o.deny === undefined && o.isError !== true && o.result?.success === true
+}
+// V1-77 (#299): UMA regra para o `turn.complete` do sub e para o `agent.report`.
+//  parado → encerra `parado`; relatório `failed` → encerra ok:false; entregue (SubagentHandback) → encerra; senão `fimDoSub` (linha e reserva).
+export type FimSubEntrada = { parado: boolean; falhou?: boolean; ok: boolean; entregue: boolean; linha: unknown; reserva: number }
+export type FimSubDecisao = { acao: 'esperar' | 'encerrar'; ok: boolean; parado?: boolean }
+export function decidirFimSub(i: FimSubEntrada): FimSubDecisao {
+  if (i.parado) return { acao: 'encerrar', ok: false, parado: true }
+  if (i.falhou) return { acao: 'encerrar', ok: false }
+  if (i.entregue) return { acao: 'encerrar', ok: i.ok }
+  return fimDoSub(i.linha, i.reserva) === 'esperando' ? { acao: 'esperar', ok: i.ok } : { acao: 'encerrar', ok: i.ok }
+}
+// Precisa ler a lista? Só quando nem o estado (parado/falhou/entregue) decide sozinho.
+export const fimSubPrecisaDaLista = (i: Pick<FimSubEntrada, 'parado' | 'falhou' | 'entregue'>): boolean => !i.parado && !i.falhou && !i.entregue
 // V1-58: decisão da reconciliação de UM sub vivo contra `$.agent.list()`.
 //  - lista não-array (falhou, recusada, timeout): mantém tudo;
 //  - linha terminal: fecha (ok só se completed; `parado` se killed/stopped/...);
@@ -1729,11 +1866,17 @@ export function decidirSub(lista: unknown, agentId: string, ausenciasAnteriores 
 export function subEsperaAindaVale(lista: unknown, agentId: string, ausenciasAnteriores = 0): boolean {
   return decidirSub(lista, agentId, ausenciasAnteriores).acao === 'manter'
 }
-// `background_tasks` de um Stop/SubagentStop: quantas tarefas próprias (shell, monitor, workflow...) seguem em segundo plano.
-// Sub-agentes ficam de fora (eles já contam pelo `agent.wait`); sem texto de comando.
-export function contarSegundoPlano(tarefas: unknown): number {
+// `background_tasks` de um Stop do líder: quantas tarefas próprias (shell, monitor, workflow...) seguem em segundo plano.
+// Sub-agentes ficam de fora (eles já contam pelo `agent.wait`), e V1-77 (#299) também os shells de dono conhecido que seja sub-agente
+// (a lista é da sessão inteira); dono desconhecido ou o líder ('') conta. Sem texto de comando.
+export function contarSegundoPlano(tarefas: unknown, donoDe?: (id: string) => string | undefined): number {
   if (!Array.isArray(tarefas)) return 0
-  return Math.min(50, tarefas.filter(t => String((t as { type?: unknown } | null)?.type ?? '').toLowerCase() !== 'subagent').length)
+  return Math.min(50, tarefas.filter(t => {
+    const o = t as { id?: unknown; type?: unknown } | null
+    if (String(o?.type ?? '').toLowerCase() === 'subagent') return false
+    const dono = donoDe && typeof o?.id === 'string' ? donoDe(o.id) : undefined
+    return dono === undefined || dono === ''
+  }).length)
 }
 // V1-57 (#256): effort efetivo da sessão principal, lido de `e.effort.level` dos hooks clássicos de contexto de ferramenta
 // (classic.PostToolUse, classic.Stop). Sub-agente (com `agent_id`) não conta; ausente, vazio ou fora do formato: null.
@@ -1810,30 +1953,30 @@ export function abridores(plataforma: string, wsl: boolean, alvo: AlvoAbrir): st
 export function motivoSemAbridor(tentativas: string[][]): string {
   const nomes: string[] = []
   for (const a of tentativas) if (a[0] && !nomes.includes(a[0])) nomes.push(a[0])
-  if (!nomes.length) return 'nenhum abridor disponível'
-  return `nenhum abridor disponível (${nomes.join(', ')} não funcionou)`
+  if (!nomes.length) return tr('nenhum abridor disponível')
+  return tr('nenhum abridor disponível ({nomes} não funcionou)', { nomes: nomes.join(', ') })
 }
 
-export const TOAST_SEM_NAVEGADOR_AO_VIVO = 'Não consegui abrir o navegador; o endereço está na resposta do comando'
-export const TOAST_SEM_NAVEGADOR_DEMO = 'Não consegui abrir o navegador; o caminho do arquivo está na resposta do comando'
-export const TEXTO_WSL_ABRIU = 'Se o navegador não abriu, rode /escritorio link e abra o endereço à mão.'
+export const toastSemNavegadorAoVivo = (): string => tr('Não consegui abrir o navegador; o endereço está na resposta do comando')
+export const toastSemNavegadorDemo = (): string => tr('Não consegui abrir o navegador; o caminho do arquivo está na resposta do comando')
+export const textoWslAbriu = (): string => tr('Se o navegador não abriu, rode /escritorio link e abra o endereço à mão.')
 
 export function textoLink(url: string): string {
-  return `Abra este endereço no navegador (vale uma vez, por 10 min): ${url}`
+  return tr('Abra este endereço no navegador (vale uma vez, por 10 min): {url}', { url })
 }
 
 // Nada abriu no modo ao vivo e o servidor deu um ticket novo.
 export function textoFalhaAoVivo(url: string): string {
-  return `Não consegui abrir o navegador automaticamente. Abra este endereço no navegador (vale uma vez, por 10 min): ${url}. Se expirar, rode /escritorio link para gerar outro.`
+  return tr('Não consegui abrir o navegador automaticamente. Abra este endereço no navegador (vale uma vez, por 10 min): {url}. Se expirar, rode /escritorio link para gerar outro.', { url })
 }
 
 // Nada abriu e nem o ticket saiu (servidor antigo ou sem token).
 export function textoSemTicket(): string {
-  return 'Não consegui abrir o navegador automaticamente e o servidor não gerou um endereço de uso único. Atualize o plugin e reinicie o servidor do escritório; depois rode /escritorio link e abra o endereço no navegador.'
+  return tr('Não consegui abrir o navegador automaticamente e o servidor não gerou um endereço de uso único. Atualize o plugin e reinicie o servidor do escritório; depois rode /escritorio link e abra o endereço no navegador.')
 }
 
 export function textoLinkIndisponivel(): string {
-  return 'Não consegui gerar o endereço: o servidor do escritório está fora do ar ou é uma versão antiga. Atualize o plugin, reinicie o servidor e rode /escritorio link de novo.'
+  return tr('Não consegui gerar o endereço: o servidor do escritório está fora do ar ou é uma versão antiga. Atualize o plugin, reinicie o servidor e rode /escritorio link de novo.')
 }
 
 // Caminho do Windows para um arquivo dentro do WSL: \\wsl.localhost\<distro>\home\...
@@ -1843,7 +1986,7 @@ export function caminhoWslParaWindows(distro: string, arquivo: string): string {
 
 // Demo (sem servidor) e nenhum abridor funcionou: mostra onde está o arquivo (sem token: o Demo não tem).
 export function textoFalhaDemo(arquivo: string, motivo: string, wsl: boolean, distro?: string): string {
-  const base = `Não consegui abrir o navegador (${motivo}). Abra o arquivo à mão: ${arquivo}`
-  if (wsl && distro) return `${base} (no Windows: ${caminhoWslParaWindows(distro, arquivo)})`
+  const base = tr('Não consegui abrir o navegador ({motivo}). Abra o arquivo à mão: {arquivo}', { motivo, arquivo })
+  if (wsl && distro) return tr('{base} (no Windows: {caminho})', { base, caminho: caminhoWslParaWindows(distro, arquivo) })
   return base
 }

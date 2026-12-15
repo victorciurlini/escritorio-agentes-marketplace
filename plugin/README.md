@@ -1,110 +1,124 @@
-# Escritório de Agentes (plugin do Claude Code)
+[English](README.md) | [Português (Brasil)](README.pt-BR.md)
 
-Adiciona ao Claude Code um botão **🏢 Abrir escritório** (na faixa acima do campo de mensagem) e o comando **/escritorio**. Os dois abrem, no navegador padrão, o Escritório de Agentes 3D do **projeto da sessão atual**, ligado às sessões reais do Claude Code.
+# Office (Claude Code plugin)
 
-Requer o Claude Code 2.1.275 ou mais novo e o Node.js 18 ou mais novo no PATH (https://nodejs.org/). Sem Node, ou com a porta 37821 ocupada por outro programa, o `/escritorio` mostra a mensagem explicando (com a porta ocupada, ela diz como trocá-la). Instalação, atualização, solução de problemas e desinstalação estão no README da raiz do repositório.
+Office adds to Claude Code a **🏢 Open office** button (in the strip above the message box) and the **/escritorio** command ("escritório" is Portuguese for "office"; `/office` works too). Both open, in your default browser, the 3D office for the **current session's project**, connected to your real Claude Code sessions. The interface comes in English and Portuguese: the browser tab follows your browser's language, and the **PT | EN** switch at the top right changes it. The plugin's own language is set separately (see [Language](#language)).
 
-- Um escritório por projeto: o projeto é a raiz git da sessão (ou a pasta atual sem git). Cada projeto recebe uma chave própria, e o layout dos móveis fica salvo separado por projeto.
-- O plugin liga cada sessão a um servidor local (porta 37821 por padrão; para outra, escreva o número em `~/.escritorio-agentes/porta` ou defina `ESCRITORIO_PORT`): envia os eventos (ferramentas, prompts, sub-agentes, modelo), publica as perguntas e as permissões no escritório e entrega ao Claude as instruções digitadas no navegador.
-- Se o servidor não sobe, o escritório abre em modo **Demo** (simulação local, sem sessões reais).
+Requires Claude Code 2.1.275 or newer and Node.js 18 or newer on your PATH (https://nodejs.org/). Without Node, or with port 37821 in use by another program, `/escritorio` shows a message explaining the problem (for a busy port, it says how to change it). Installation, updating, troubleshooting, and uninstalling are in the README at the root of the repository.
 
-## Comandos
+- One office per project: the project is the session's git root (or the current folder without git). Each project gets its own key, and the furniture layout is saved separately per project.
+- The plugin connects each session to a local server (port 37821 by default; for another one, write the number in `~/.escritorio-agentes/porta` or set `ESCRITORIO_PORT`): it sends the events (tools, prompts, subagents, model), publishes questions and permissions in the office, and delivers to Claude the instructions typed in the browser.
+- If the server doesn't start, the office opens in **Demo** mode (a local simulation, with no real sessions).
 
-| Comando | O que faz |
+## Commands
+
+| Command | What it does |
 |---|---|
-| `/escritorio` | Abre o escritório e torna a sessão o Gerente de Projeto (GP). |
-| `/escritorio lt` | Abre sem promover; a sessão volta a LT e o projeto guarda a preferência. |
-| `/escritorio gp` | Promove de novo e apaga a preferência. |
-| `/escritorio po` | Abre o escritório e marca a sessão como PO (Product Owner), sem mexer na preferência do `lt`. |
-| `/escritorio link` | Só mostra um endereço de uso único (10 min) para abrir à mão, sem abrir o navegador nem promover a GP. |
-| `/card <N>` | Vincula a sessão ao card N do Kanban (`/card 0` desvincula). |
+| `/escritorio` (or `/office`) | Opens the office and makes the session the Project Manager (PM). |
+| `/escritorio lt` (or `tl`) | Opens without promoting; the session goes back to Tech Lead (TL) and the project saves the preference. |
+| `/escritorio gp` (or `pm`) | Promotes again and clears the preference. |
+| `/escritorio po` | Opens the office and marks the session as PO (Product Owner), without touching the `lt` preference. |
+| `/escritorio link` | Only shows a one-time address (10 min) to open by hand, without opening the browser or promoting to PM. |
+| `/card <N>` | Links the session to board card N (`/card 0`, `/card none`, or `/card unlink` unlinks it). |
 
-## Sem navegador (WSL, Linux sem desktop)
+On screen the badges say PM and TL. The arguments `gp` and `lt` are the Portuguese initials for Project Manager and Tech Lead; `pm` and `tl` are the English ones, and both spellings work. `/office` does the same as `/escritorio`. If you already have a command named `/office`, yours wins and only `/escritorio` is registered.
 
-Se o plugin não consegue abrir o navegador, o `/escritorio` mostra um endereço `http://127.0.0.1:<porta>/abrir/...` na resposta (a porta é a sua; sem configuração, 37821) (vale uma vez, por 10 min). Copie e abra no navegador. Se expirar, rode `/escritorio link` para gerar outro (ele não abre nada, só mostra o endereço). No WSL, instalar o `wslu` (que traz o `wslview`) é opcional e faz o navegador do Windows abrir sozinho.
+## Language
 
-## Quem abre o escritório vira o Gerente de Projeto
+Everything the plugin shows you (the toasts and notifications, the question card, the permission messages, the button, the terminal panel, the command descriptions and replies, and the error messages it sends to the office) comes in English or Portuguese. It picks the language once per session, in this order:
 
-Ao rodar `/escritorio` (ou clicar em "Abrir escritório"), a sessão passa a ser o **Gerente de Projeto** do projeto: ela vai para a mesa do Gerente, com o selo GP, e recebe o manual do papel (orquestrar sem implementar; abrir um LT por card, no máximo 2 em paralelo; levar as decisões ao usuário). Se outra sessão já for o GP, o plugin pergunta antes de trocar; sem resposta em 90 segundos, nada muda.
+1. The `ESCRITORIO_LANG` environment variable (`en` or `pt`; any language tag works, and anything other than Portuguese means English).
+2. The file `~/.escritorio-agentes/idioma`, with `pt` or `en` as its only content. It applies to sessions opened after you write it.
+3. Your system language (the OS locale; on Linux and macOS, `LC_ALL`, then `LC_MESSAGES`, then `LANG`).
 
-- `/escritorio lt` desliga a promoção e guarda a preferência do projeto (o comando e o botão deixam de promover).
-- `/escritorio gp` promove de novo e apaga a preferência.
-- O botão **Voltar a LT** do painel do escritório também desliga o papel; o manual some do prompt.
-- **PO (Product Owner):** o GP abre o PO como sub-sessão, com o título "PO: ..." e uma linha só com `[escritorio:papel=po]` no brief (em qualquer posição). O plugin lê a linha no primeiro prompt da sessão e a marca como PO no escritório (selo, cor, crachá e mesa de Produto próprios). `/escritorio po` faz o mesmo numa sessão já aberta, e o painel tem "Marcar como PO" / "Voltar a LT". Uma sessão PO que roda `/escritorio` ou clica em "Abrir escritório" não vira GP; para isso, `/escritorio gp`.
-- O app não deixa o plugin renomear o chat; o escritório mostra o papel "Gerente de Projeto" na mesa do GP.
+`pt`, `pt-BR`, and `pt_PT.UTF-8` mean Portuguese. Any other language, or none readable, means English. A value that doesn't look like a language tag (for example, a path) is ignored, and the next source applies. What the plugin tells Claude itself (tool descriptions, the Project Manager manual, and the answers sent back to agents) follows the same language; in English, it also tells Claude to write to you in the language you use. The `office-*` profiles are written in English whatever the setting, and they reply in the language you write in.
 
-## Ferramentas do plugin
+## No browser (WSL, Linux without a desktop)
 
-Entram pelo hook `tool.list` (entrada `mcp: false`, nome simples), não por `$.tool.register` (#255). Se não aparecerem, o plugin registra no log de debug e avisa o escritório (evento `plugin.aviso`).
-As duas ferramentas entram no pool de todos os agentes, sub-agentes em segundo plano incluídos.
+If the plugin can't open the browser, `/escritorio` shows a one-time address, `http://127.0.0.1:<port>/abrir/...`, in its response. It is valid for 10 minutes, and `<port>` is the port you configured (37821 by default). Copy it into your browser. If it expires, run `/escritorio link` to get another one; that command only shows the address and opens nothing. On WSL, installing `wslu` (which provides `wslview`) is optional and makes the Windows browser open on its own.
+
+## Whoever opens the office becomes the Project Manager
+
+When you run `/escritorio` (or click "Open office"), the session becomes the project's **Project Manager**: it moves to the Project Manager's desk, gets the PM badge, and receives the role manual (orchestrate without implementing; open one Tech Lead per board card, at most 2 in parallel; bring decisions to the user). If another session is already the Project Manager, the plugin asks before switching; with no answer in 90 seconds, nothing changes.
+
+- `/escritorio lt` turns promotion off and saves the project's preference (the command and the button stop promoting).
+- `/escritorio gp` promotes again and clears the preference.
+- The **Back to Tech Lead** button in the office panel also turns the role off; the manual disappears from the prompt.
+- **PO (Product Owner):** the Project Manager opens the PO as a subsession, with the title "PO: ..." and a line containing only `[escritorio:papel=po]` in the brief (in any position). The plugin reads the line in the session's first prompt and marks the session as PO in the office (with its own badge, color, name tag, and Product desk). `/escritorio po` does the same in a session that is already open, and the panel has **Mark as PO** / **Back to Tech Lead**. A PO session that runs `/escritorio` or clicks "Open office" doesn't become the Project Manager; for that, use `/escritorio gp`.
+- The app doesn't let the plugin rename the chat; the office shows the "Project Manager" role at the Project Manager's desk.
+
+## Plugin tools
+
+The plugin adds them through the `tool.list` hook (with `mcp: false` and a plain name), not through `$.tool.register` (#255). If they don't appear, the plugin logs it in the debug log and warns the office (event `plugin.aviso`).
+Both tools are available to every agent, including background subagents.
 
 ### `PerguntarAoUsuario`
 
-Parâmetros: `pergunta`, `opcoes`, `header`, `prazoSegundos`. Qualquer agente pode chamá-la para perguntar ao usuário e esperar: a pergunta aparece na sala de vidro (no personagem de quem perguntou) e no chat; vale a primeira resposta. Prazo padrão de 10 minutos (máximo de 20); vencido, devolve "sem resposta". Com o escritório fechado, o aviso sai por toast e notificação do Claude, e o diálogo do chat responde.
+Parameters: `pergunta`, `opcoes`, `header`, `prazoSegundos`. Any agent can call it to ask the user and wait: the question appears in the glass room (next to the character that asked) and in the chat; the first answer wins. Default timeout of 10 minutes (maximum of 20); when it passes, it returns "sem resposta" (no answer). With the office closed, you get a toast and a Claude notification, and you answer in the chat dialog.
 
 ### `PedirDecisao`
 
-Parâmetros: `pergunta`, `opcoes` (de 2 a 4, com descrição), `recomendada`, `contexto`, `prazoSegundos`. É a forma de o Gerente de Projeto e dos LTs pedirem uma decisão: aparece na sala de vidro e no chat, e vale a primeira resposta (prazo padrão de 15 minutos). No terminal, a pergunta e a decisão aparecem num painel do plugin (botões e campo de texto livre) que fecha sozinho quando o escritório responde, desde que o terminal tenha 144 colunas ou mais; mais estreito, no Desktop e nas demais superfícies segue o seletor nativo (que não fecha sozinho, limitação do host).
+Parameters: `pergunta`, `opcoes` (2 to 4, with a description), `recomendada`, `contexto`, `prazoSegundos`. It is how the Project Manager and the Tech Leads ask for a decision: it appears in the glass room and in the chat, and the first answer wins (default timeout of 15 minutes). In the terminal, the question and the decision appear in a plugin panel (buttons and a free-text field) that closes on its own when the office answers, as long as the terminal is 144 columns or wider; narrower, and on Desktop and the other surfaces, the native selector stays (it doesn't close on its own, a limitation of the host).
 
-### "Esperando o usuário"
+### "Waiting for the user"
 
-A caixa de "próximo passo" do Claude Desktop (`wrap_up` com `ask`) e um fim de turno terminado em pergunta publicam um pedido de espera no escritório. Responder lá envia o texto como mensagem à sessão, e responder no chat também fecha o pedido.
+The Claude Desktop "next step" box (`wrap_up` with `ask`) and a turn that ends with a question create a waiting request in the office. Answering there sends the text to the session as a message, and answering in the chat also closes the request.
 
-## Permissão: o cartão fica até a decisão real
+## Permission: the card stays until the real decision
 
-O escritório tem 120 s para decidir uma permissão em paralelo com o diálogo do app. O `next(e)` do hook `PermissionRequest` volta na hora e vazio (só roda os hooks de settings), e isso não é decisão: o cartão fica aberto até um sinal real (decisão do escritório, a chamada casada assentar no `tool.call`/`tool.run`, fim de turno ou `next.signal`). Vencidos os 120 s, o hook devolve vazio, o diálogo do app segue e o cartão vira "Aprove no app do Claude" até o sinal real. `ESCRITORIO_PERM_WAIT_MS` (50 a 600000, padrão 120000) encurta a espera, para teste.
+The office has 120 s to decide a permission in parallel with the app's dialog. The `next(e)` of the `PermissionRequest` hook returns immediately and empty (it only runs the settings hooks), and that is not a decision: the card stays open until a real signal (an office decision, the matching call settling in `tool.call`/`tool.run`, end of turn, or `next.signal`). After the 120 s, the hook returns empty, the app's dialog continues, and the card becomes "Approve in the Claude app" until the real signal. `ESCRITORIO_PERM_WAIT_MS` (50 to 600000, default 120000) shortens the wait, for testing.
 
-## Cache aquecido enquanto há sub-agente rodando
+## Warm cache while a subagent is running
 
-Quando a sessão principal espera sub-agentes, o cache do prompt dela pode expirar (TTL de 1 h no app). O plugin evita isso sem depender do modelo: se há sub-agente vivo (`$.agent.list()` com `taskStatus` `running` ou `pending`) e a sessão principal ficou `ESCRITORIO_KEEPALIVE_MIN` minutos sem request, ele chama `$.model.fork` (sem `effort`, sem ferramentas, sem entrar na conversa; nenhum `prompt.submit`). O fork lê o cache e o renova. O feed do escritório mostra "♻️ Cache renovado (N mil tokens lidos do cache)"; ao servidor vai só um evento com contagens, nunca o texto do fork. Em Demo (sem servidor) nada acontece. Se o app não oferecer `model.fork`, o recurso fica desligado e o feed avisa uma vez.
+When the main session waits for subagents, its prompt cache can expire (1 h TTL in the app). The plugin avoids that without depending on the model: if a subagent is alive (`$.agent.list()` with `taskStatus` `running` or `pending`) and the main session went `ESCRITORIO_KEEPALIVE_MIN` minutes with no request, it calls `$.model.fork` (without `effort`, without tools, without joining the conversation; no `prompt.submit`). The fork reads the cache and renews it. The office feed shows "♻️ Cache refreshed (Nk tokens read from cache)"; only an event with counts goes to the server, never the fork's text. In Demo (no server) nothing happens. If the app doesn't offer `model.fork`, the feature stays off and the feed warns once.
 
-| Variável | Padrão | Efeito |
+| Variable | Default | Effect |
 | --- | --- | --- |
-| `ESCRITORIO_KEEPALIVE_MIN` | `50` | minutos sem request da sessão principal até renovar; aceita fração (`0.05` para teste); `0` desliga |
-| `ESCRITORIO_KEEPALIVE_MAX` | `6` | renovações seguidas sem request real da sessão principal (cerca de 5 h); o contador zera a cada request real |
+| `ESCRITORIO_KEEPALIVE_MIN` | `50` | minutes without a main-session request before renewing; accepts a fraction (`0.05` for testing); `0` turns it off |
+| `ESCRITORIO_KEEPALIVE_MAX` | `6` | consecutive renewals without a real main-session request (about 5 h); the counter resets on every real request |
 
-**Custo:** cada renovação é uma leitura do cache (cerca de 10% do preço de entrada da conversa inteira) mais uma saída mínima, e repete até o `MAX`. É bem menos que reescrever o cache depois de expirar (cerca de 2× o preço de entrada), mas não é de graça: com uma conversa grande, 6 renovações somam o custo de várias leituras. Em sessão com TTL de 5 min (chave de API) o padrão de 50 min não alcança a tempo, então nada é renovado e nada é gasto. As variáveis são lidas no início da sessão.
+**Cost:** each renewal is a cache read (about 10% of the input price of the whole conversation) plus a minimal output, and it repeats up to `MAX`. That is much less than rewriting the cache after it expires (about 2× the input price), but it isn't free: with a large conversation, 6 renewals add up to the cost of several reads. In a session with a 5 min TTL (API key), the cache expires long before the default 50 minutes, so nothing is renewed and nothing is spent. The variables are read when the session starts.
 
-## Raciocínio no feed
+## Reasoning in the feed
 
-A Atividade ao vivo mostra o raciocínio do modelo ("💭 Raciocínio", recolhido) quando o modelo o entrega com texto; muitas vezes ele vem vazio e então não aparece. O plugin lê só a transcrição local, no fim do turno, sem chamar o modelo.
+Live activity shows the model's reasoning ("💭 Reasoning", collapsed) when the model delivers it with text; it often comes back empty and then doesn't appear. The plugin reads only the local transcript, at the end of the turn, without calling the model.
 
-## Permissões
+## Permissions
 
-O cartão de permissão do escritório tem **Permitir** e **Negar**; vale a primeira decisão, a do escritório ou a do chat. Nos modos auto, bypass e dontAsk o próprio Claude Code decide, então não há cartão.
+The office's permission card has **Allow** and **Deny**; the first decision wins, whether from the office or from the chat. In auto, bypass, and dontAsk modes Claude Code itself decides, so there is no card.
 
-## Abrir sessões: só pelo app do Claude
+## Opening sessions: only through the Claude app
 
-O app do Claude só aceita `mcp__ccd_session__start_session` num turno que **começou com o usuário digitando no próprio app**. O texto digitado no escritório (instruções da sala de vidro) entra na sessão pelo plugin, e o app recusa. Mensagens de outras sessões e eventos automáticos também são recusados. O Remote Control só muda a mensagem de recusa e, quando está ligado, também bloqueia o cartão de proposta (a sessão "propõe" em vez de abrir, e o app não mostra o cartão).
+The Claude app only accepts `mcp__ccd_session__start_session` in a turn that **started with the user typing in the app itself**. Text typed in the office (glass room instructions) enters the session through the plugin, and the app refuses it. Messages from other sessions and automatic events are refused too. Remote Control only changes the refusal message and, when it is on, also blocks the proposal card (the session "proposes" instead of opening, and the app doesn't show the card).
 
-O plugin reconhece a recusa e o escritório mostra um aviso no feed do líder, um toast e uma dica permanente sob o campo de instrução.
+The plugin recognizes the refusal, and the office shows a notice in the lead's feed, a toast, and a permanent hint under the instruction field.
 
-**O que fazer:**
+**What to do:**
 
-- Digite o pedido de abrir sessão **no app do Claude**, não no escritório.
-- Opcional: desligue "Conectar novas sessões ao Remote Control" para o líder poder mostrar o cartão de proposta.
+- Type the request to open a session **in the Claude app**, not in the office.
+- Optional: turn off "Connect new sessions to Remote Control" so the lead can show the proposal card.
 
-Nada disso contorna a proteção do app: é uma regra dele, e o plugin só avisa.
+None of this works around the app's protection: it is a rule of the app, and the plugin only warns.
 
-### Perguntas pelo escritório; abrir sessões, no app (um clique)
+### Questions through the office; opening sessions in the app (one click)
 
-Perguntas, dúvidas e decisões seguem pelo escritório. **Abrir sessão** tem notificação própria: o cartão "🚪 Nova sessão: aprove no app" não tem campo de resposta nem Permitir/Negar, e traz o botão **Abrir no app do Claude**, que abre a conversa da sessão que pediu. Fora do app desktop não há link, e o cartão mostra só "Aprove no app do Claude". Quando o líder **propõe** a sessão em cartão, o escritório avisa: "Há um cartão de nova sessão esperando seu clique no app do Claude". Além do `start_session`, só o `ExitPlanMode` continua só no app, com o mesmo aviso e o mesmo botão. As demais `mcp__ccd_*` (como `update_plan` e `wrap_up`) têm Permitir/Negar no escritório.
+Questions and decisions still go through the office. **Opening a session** has its own notification: the "🚪 New session: approve in the app" card has no answer field and no Allow/Deny, and has the **Open in the Claude app** button, which opens the conversation of the session that asked. Outside the desktop app there is no link, and the card shows only "Approve in the Claude app". When the lead **proposes** the session in a card, the office says: "A new-session card is waiting for your click in the Claude app." Besides `start_session`, only `ExitPlanMode` stays app-only, with the same notice and the same button. The other `mcp__ccd_*` tools (such as `update_plan` and `wrap_up`) get Allow/Deny in the office.
 
-## Atualizar pelo escritório
+## Updating from the office
 
-No escritório ao vivo, ao lado do selo `v<versão>`, aparece "nova: X" e o botão **Atualizar** quando há uma versão mais nova do plugin (o botão ↻ verifica de novo). O clique abre uma confirmação com o que vai rodar; nada é executado sem ela. Depois de atualizar, reinicie o servidor do escritório e rode `/reload-plugins` (ou abra uma sessão nova).
+In the live office, next to the `v<version>` badge, "new: X" and the **Update** button appear when there is a newer plugin version (the ↻ button checks again). Clicking opens a confirmation with what will run; nothing runs without it. After updating, restart the office server and run `/reload-plugins` (or open a new session).
 
-## Perfis de agentes
+## Agent profiles
 
-O plugin traz 6 perfis em `agents/`, que viram os tipos `escritorio-agentes:office-*`:
+The plugin ships 6 profiles in `agents/`, which become the `escritorio-agentes:office-*` types:
 
-| Perfil | Papel | Modelo | Ferramentas |
+| Profile | Role | Model | Tools |
 |---|---|---|---|
-| `office-pesquisador` | research | Haiku | Read, Grep, Glob, WebFetch, WebSearch (sem Edit/Write) |
-| `office-arquiteto` | techlead | Opus | Read, Grep, Glob, WebFetch (sem Edit/Write) |
+| `office-pesquisador` | research | Haiku | Read, Grep, Glob, WebFetch, WebSearch (no Edit/Write) |
+| `office-arquiteto` | techlead | Opus | Read, Grep, Glob, WebFetch (no Edit/Write) |
 | `office-dev-front` | frontend | Sonnet | Read, Grep, Glob, Edit, Write, Bash |
 | `office-dev-back` | backend | Sonnet | Read, Grep, Glob, Edit, Write, Bash |
-| `office-qa` | qa | Sonnet | Read, Grep, Glob, Bash (sem Edit/Write) |
+| `office-qa` | qa | Sonnet | Read, Grep, Glob, Bash (no Edit/Write) |
 | `office-devops` | devops | Sonnet | Read, Grep, Glob, Edit, Write, Bash |
 
-Ao começar a sessão, o plugin também lista os perfis disponíveis (`.claude/agents/` do projeto, `~/.claude/agents/` e `agents/` do plugin) e os envia ao escritório (botão **🎭 Elenco**, só ao vivo).
+When the session starts, the plugin also lists the available profiles (the project's `.claude/agents/`, `~/.claude/agents/`, and the plugin's `agents/`) and sends them to the office (the **🎭 Cast** button, live only).

@@ -1,90 +1,116 @@
+[English](CHANGELOG.md) | [Português (Brasil)](CHANGELOG.pt-BR.md)
+
 # Changelog
 
-Todas as mudanças relevantes do Escritório de Agentes ficam neste arquivo.
-O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto adota o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
-A versão vem de `plugin/.claude-plugin/plugin.json`; o lançamento usa `node tools/release.mjs`.
+All notable changes to Office ("Escritório" is Portuguese for "office") are recorded in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adopts [Semantic Versioning](https://semver.org/).
+The version comes from `plugin/.claude-plugin/plugin.json`; releases use `node tools/release.mjs`.
+Each release is recorded in both languages: this file and `CHANGELOG.pt-BR.md`.
 
-## [Não lançado]
+## [Unreleased]
+
+## [1.1.0] - 2026-12-15
+
+Office now speaks English: the interface, the plugin, the local server, and the documentation, with Portuguese still available. This version also fixes a Tech Lead that looked asleep while its subagents were still working.
+
+### Added
+- **Interface in English (V1-69 to V1-72, #287 to #290):** the 3D scene, the Demo, the panels, the toasts, and the activity feed. The browser tab follows your browser's language, and the **PT | EN** switch at the top right changes it.
+- **Plugin in English (V1-74, #292):** everything the plugin shows you comes in English unless your language is Portuguese. The language comes from `ESCRITORIO_LANG`, then the file `~/.escritorio-agentes/idioma` (`pt` or `en`), then your system.
+- **Server messages in English (V1-73, #291):** errors and notices from the Kanban board, the session launcher, and the updater follow the interface's language. The server's terminal output follows the plugin's language.
+- **What Claude reads, in English (V1-75, #293):** with the plugin in English, the tool descriptions, the Project Manager manual, the answers sent back to agents, and the `/card` context are in English, and Claude is told to write to you in the language you use.
+- **`/office` (V1-74, #292):** a new alias of `/escritorio` (if you already have a `/office`, yours wins). `/escritorio` also accepts `pm` and `tl`, and `/card` also accepts `none` and `unlink`.
+
+### Changed
+- **The product is called Office in English (V1-76, #294):** in Portuguese it is still Escritório de Agentes. The repository, plugin, and marketplace names, the `/escritorio` command, and the `~/.escritorio-agentes` folder do not change, so you update as usual.
+- **Documentation in English first (V1-68, #286; V1-76, #294):** the main documents and the README images are now in English. Each document links to its Portuguese version.
+- **`office-*` profiles written in English (V1-75, #293):** the six profiles are in English whatever the setting, and they reply in the language you write in.
+
+### Fixed
+- **Tech Lead asleep with subagents still working (V1-77, #299):** a subagent that stopped to wait for its own background command disappeared from the office, and its lead went to rest on the sofa. Now the subagent stays at its desk with ⏳ until the command finishes, and so does a lead that is waiting for its own command.
+
+### Known limitations
+- Outside auto mode, a subagent that has already delivered its work but left a process running keeps the ⏳ until that process ends, or for up to 120 minutes (#299).
 
 ## [1.0.2] - 2026-12-13
 
-Correção visual na mesa das ilhas e página do repositório com imagens.
+Visual fix for the island desks and a repository page with images.
 
-### Corrigido
-- **Computador flutuando sem mesa (V1-65, #279):** quando uma ilha recebia o 3º agente, a mesa sumia e os computadores ficavam no ar. Agora a mesa cresce junto com a equipe, e o computador e a cadeira novos só aparecem depois que ela chega ao lugar.
+### Fixed
+- **Computer floating without a desk (V1-65, #279):** when an island got its 3rd agent, the desk disappeared and the computers hung in the air. Now the desk grows with the team, and the new computer and chair only appear after it reaches its place.
 
-### Alterado
-- **README com imagens (V1-64, #278):** a página do repositório mostra o escritório, os personagens, a sala de vidro, o Kanban, o painel do agente, o diálogo Nova sessão e o aviso de atualização. As imagens ficam só no repositório e não entram no plugin instalado.
+### Changed
+- **README with images (V1-64, #278):** the repository page shows the office, the characters, the glass room, the Kanban board, the agent panel, the New session dialog, and the update notice. The images live only in the repository and are not part of the installed plugin.
 
 ## [1.0.1] - 2026-12-11
 
-Correções do teste de instalação do zero no WSL.
+Fixes from the clean-install test on WSL.
 
-### Corrigido
-- **`/escritorio` sem navegador (WSL, Linux sem desktop) (V1-60, #269):** no WSL o plugin tenta `wslview`, `cmd.exe`, `powershell.exe` e `xdg-open`. Se nada abre, a resposta mostra um endereço `/abrir/<ticket>` de uso único (válido por 10 minutos, sem o token) e a instrução, em vez de falhar sem saída. `/escritorio link` gera um endereço novo.
-- **Seletor do terminal que não fechava (V1-61, #270):** no Claude Code CLI, `PerguntarAoUsuario` e `PedirDecisao` abrem um painel do próprio plugin, que fecha quando o escritório responde ou o prazo vence. Se o terminal não mostra o painel (menos de 144 colunas), fica o seletor nativo de antes. O Claude Desktop não muda.
-- **README com a porta configurada (V1-62, #271):** os comandos de encerrar o servidor e de desinstalar usam a porta efetiva (`ESCRITORIO_PORT`, depois `~/.escritorio-agentes/porta`, depois 37821), e não mais a 37821 fixa.
+### Fixed
+- **`/escritorio` without a browser (WSL, Linux without a desktop) (V1-60, #269):** on WSL the plugin tries `wslview`, `cmd.exe`, `powershell.exe`, and `xdg-open`. If none opens, the response shows a one-time `/abrir/<ticket>` address (valid for 10 minutes, without the token) and the instructions, instead of failing with no output. `/escritorio link` generates a new address.
+- **Terminal selector that wouldn't close (V1-61, #270):** in the Claude Code CLI, `PerguntarAoUsuario` and `PedirDecisao` open a panel from the plugin itself, which closes when the office answers or the timeout passes. If the terminal doesn't show the panel (fewer than 144 columns), the previous native selector stays. Claude Desktop doesn't change.
+- **README with the configured port (V1-62, #271):** the commands to stop the server and to uninstall use the effective port (`ESCRITORIO_PORT`, then `~/.escritorio-agentes/porta`, then 37821), no longer the fixed 37821.
 
 ## [1.0.0] - 2026-12-09
 
-Primeira versão pública: o escritório 3D ligado às sessões reais do Claude Code, distribuído como plugin por marketplace.
+First public version: the 3D office connected to real Claude Code sessions, distributed as a plugin through a marketplace.
 
-### Adicionado
-- **Fase 2, escritório ao vivo:** servidor local (porta 37821) e plugin que enviam eventos reais das sessões (ferramentas, prompts, sub-agentes, modelo). Perguntas (`AskUserQuestion`) e permissões viram conversa e cartão Permitir/Negar no escritório, com a primeira resposta valendo. Instruções digitadas no painel chegam à sessão, incluindo `/model` e `/compact`. A ferramenta `PerguntarAoUsuario` permite que sub-agentes perguntem pela sala de vidro. Ciclo de vida do servidor (encerra sem sessões, várias sessões por projeto), papel e área do Gerente de Projeto (#5 a #12, #41, #44, #46 a #48, #84, #85, #103, #110).
-- **Kanban:** quadro sincronizado com o GitHub Project (leitura, polling com backoff, arrastar grava Status, Papel e Agente, PR mesclado vai para Done). Vínculo card e agente com foco no 3D, modo offline com outbox, movimento sugerido com a sessão, criação e edição de issues, colunas dinâmicas, responsável, Dev, QA e histórico de desenvolvimento em cada card (#15, #20 a #28, #130, #131).
-- **Perfis de agentes:** 6 perfis `office-*` em `plugin/agents/` com instalador opcional, papel de pesquisa e bancada própria, tech lead e arquiteto na fileira de LT, resolução de papel, painel e card com perfil e modelo, elenco disponível e papel fixado para perfis desconhecidos (#29 a #38).
-- **Lançador de sessão:** botão Nova sessão (interativa), estado "abrindo" com associação pelo `session_id` e encerramento pelo escritório, limpo ou forçado com confirmação. Só no Windows (#124 a #126).
-- **Primeiro uso com diagnóstico:** o plugin avisa Node ausente ou antigo (mínimo: Node 18), porta ocupada por outro programa e servidor que não sobe. `/api/health` confirma o nome do app (#150).
-- **Versão única e release:** `GET /api/health` devolve a versão lida do `plugin.json`; `tools/release.mjs` valida e monta o conteúdo do repositório de distribuição (#149).
-- **Porta configurável (V1-12, #159):** a porta do servidor local segue uma regra única no servidor, no plugin, no lançador e em `tools/sync-pos-merge.mjs`: a variável `ESCRITORIO_PORT`, depois o arquivo `~/.escritorio-agentes/porta` e, por fim, o padrão 37821 (inteiro de 1024 a 65535; valor inválido é ignorado com aviso). O plugin sobe o servidor na porta resolvida e as mensagens de erro citam a porta efetiva e como trocá-la. Quem não configura nada não vê diferença. O spike confirmou que `network.hosts` do `plugin.json` é só declaração: uma porta alternativa não precisa ser declarada.
-- **Papel de PO (Product Owner) no escritório (V1-47, #224):** a sessão do PO aparece como **PO**, com selo, cor lima, "PO" no peito, crachá sem ★, mesa na nova área de Produto (3 mesas; do 4º PO em diante, mesa de líder, ainda como PO) e painel próprios, e não conta no teto de líderes. O papel por sessão virou um mecanismo único (`manager` | `po` | `lead`): `POST /api/sessions/:id/role` e `session.start` aceitam `po`, os POs persistem em `session-roles.json` e o `roles.json` segue igual. O plugin identifica o PO pela linha `[escritorio:papel=po]` no primeiro prompt (o manual do GP ensina a incluí-la), por `/escritorio po` ou pelo botão "Marcar como PO" do painel.
-- **Quem abre o escritório vira o Gerente de Projeto (V1-16, #173):** `/escritorio` e o botão 🏢 promovem a sessão a GP e entregam o manual do papel. Se já houver um GP, o plugin pergunta antes de trocar. `/escritorio lt` e `/escritorio gp` ligam e desligam a preferência do projeto.
-- **Aba Decisões e pop-up de decisão (V1-19, #179):** os pedidos pendentes da sala de vidro ficam listados na aba 🙋 Decisões.
-- **Aviso quando o app recusa abrir sessão (V1-25, #194):** o escritório explica a recusa e mostra o cartão "🚪 Nova sessão: aprove no app" com o botão "Abrir no app do Claude".
-- **README do usuário final (V1-5, #152):** requisitos, instalação, atualização, uso, solução de problemas, desinstalação completa e limites conhecidos. O conteúdo de desenvolvimento passou para o `CONTRIBUTING.md`.
-- **Atualizar o plugin pelo escritório (V1-21, #181):** `GET /api/versao/nova` (checagem semver com cache de 1 h) e `POST /api/versao/atualizar` (ações fixas `marketplace` e `dev`, uma de cada vez, com prazo). A UI mostra "nova: X", o botão Atualizar com confirmação e o botão de verificar agora.
-- **Todo pedido de interação vai para a sala de vidro (V1-18, #178):** nova ferramenta `PedirDecisao` (2 a 4 opções com descrição, recomendada, contexto e texto livre) para o Gerente de Projeto e os LTs, e o aviso "esperando o usuário" (`kind: 'waiting'`) quando a caixa de próximo passo do Claude Desktop (`wrap_up`) ou um fim de turno com pergunta deixa a sessão parada. O servidor aceita `decision` e `waiting` em `POST /api/questions`; responder um `waiting` no escritório vira uma instrução para a sessão. Contrato em `docs/CONTRACT-v2.md` §1.5.
-- **Versão do plugin visível (V1-20, #180):** `GET /api/versao` (versão em uso, canal e versão registrada pelo Claude Code) e selo `v<versão>` no escritório ao vivo, com aviso quando o registro diverge.
-- **Modelo e effort no lançador (V1-57, #256):** o formulário "➕ Nova sessão" ganha os seletores Modelo e Effort, que começam em "Padrão do Claude" e lembram a última escolha.
-- **Conversa na Atividade ao vivo (V1-34, #211):** o feed mostra a narração do agente entre as ferramentas e a resposta final do turno, com os comandos seguidos recolhidos. O texto não é gravado em log nem em disco.
-- **Raciocínio no feed (V1-35, #212):** o raciocínio do agente aparece como "💭 Raciocínio", sempre recolhido, quando o modelo o entrega com texto.
-- **Cache aquecido do LT (V1-37, #214):** enquanto um sub-agente roda, o plugin renova o cache do líder a cada 50 min (até 6 vezes; `0` desliga) e o feed mostra "♻️ Cache renovado".
-- **LT parado (V1-38, #215):** o líder vinculado a um card, ocioso e sem sub-agente, ganha o selo "parado" e avisa o Gerente de Projeto uma vez (prazo em `ESCRITORIO_PARADO_SEG`, padrão 120 s).
+### Added
+- **Phase 2, live office:** local server (port 37821) and plugin that send real events from the sessions (tools, prompts, subagents, model). Questions (`AskUserQuestion`) and permissions become a conversation and an Allow/Deny card in the office, and the first answer wins. Instructions typed in the panel reach the session, including `/model` and `/compact`. The `PerguntarAoUsuario` tool lets subagents ask through the glass room. Server lifecycle (it exits with no sessions, several sessions per project), Project Manager role and area (#5 to #12, #41, #44, #46 to #48, #84, #85, #103, #110).
+- **Kanban:** board synced with the GitHub Project (read, polling with backoff, dragging writes Status, Role, and Agent, a merged PR goes to Done). Card and agent link with focus in the 3D view, offline mode with an outbox, suggested move with the session, issue creation and editing, dynamic columns, assignee, Dev, QA, and development history on every card (#15, #20 to #28, #130, #131).
+- **Agent profiles:** 6 `office-*` profiles in `plugin/agents/` with an optional installer, a research role and its own bench, tech lead and architect in the lead row, role resolution, panel and card with profile and model, available cast, and a pinned role for unknown profiles (#29 to #38).
+- **Session launcher:** New session button (interactive), "opening" state with association by `session_id`, and ending from the office, clean or forced with confirmation. Windows only (#124 to #126).
+- **First use with diagnostics:** the plugin warns about missing or old Node (minimum: Node 18), a port in use by another program, and a server that doesn't start. `/api/health` confirms the app name (#150).
+- **Single version and release:** `GET /api/health` returns the version read from `plugin.json`; `tools/release.mjs` validates and assembles the contents of the distribution repository (#149).
+- **Configurable port (V1-12, #159):** the local server's port follows a single rule in the server, the plugin, the launcher, and `tools/sync-pos-merge.mjs`: the `ESCRITORIO_PORT` variable, then the `~/.escritorio-agentes/porta` file, and finally the default 37821 (an integer from 1024 to 65535; an invalid value is ignored with a warning). The plugin starts the server on the resolved port, and the error messages cite the effective port and how to change it. If you configure nothing, you see no difference. The spike confirmed that `network.hosts` in `plugin.json` is only a declaration: an alternative port doesn't need to be declared.
+- **PO (Product Owner) role in the office (V1-47, #224):** the PO's session appears as **PO**, with its own badge, lime color, "PO" on the chest, a name tag without a ★, a desk in the new Product area (3 desks; from the 4th PO on, a lead desk, still as PO), and its own panel, and it doesn't count toward the lead cap. The per-session role became a single mechanism (`manager` | `po` | `lead`): `POST /api/sessions/:id/role` and `session.start` accept `po`, POs persist in `session-roles.json`, and `roles.json` stays the same. The plugin identifies the PO by the `[escritorio:papel=po]` line in the first prompt (the Project Manager's manual teaches it to include it), by `/escritorio po`, or by the panel's "Mark as PO" button.
+- **Whoever opens the office becomes the Project Manager (V1-16, #173):** `/escritorio` and the 🏢 button promote the session to Project Manager and deliver the role manual. If there is already a Project Manager, the plugin asks before switching. `/escritorio lt` and `/escritorio gp` turn the project's preference off and on.
+- **Decisions tab and decision pop-up (V1-19, #179):** the glass room's pending requests are listed in the 🙋 Decisions tab.
+- **Notice when the app refuses to open a session (V1-25, #194):** the office explains the refusal and shows the "🚪 New session: approve in the app" card with the "Open in the Claude app" button.
+- **End-user README (V1-5, #152):** requirements, installation, updating, usage, troubleshooting, full uninstall, and known limitations. The development content moved to `CONTRIBUTING.md`.
+- **Update the plugin from the office (V1-21, #181):** `GET /api/versao/nova` (semver check with a 1 h cache) and `POST /api/versao/atualizar` (fixed `marketplace` and `dev` actions, one at a time, with a timeout). The UI shows "new: X", the Update button with confirmation, and the check-now button.
+- **Every interaction request goes to the glass room (V1-18, #178):** new `PedirDecisao` tool (2 to 4 options with a description, recommended, context, and free text) for the Project Manager and the Tech Leads, and the "waiting for the user" notice (`kind: 'waiting'`) when the Claude Desktop next-step box (`wrap_up`) or an end of turn with a question leaves the session idle. The server accepts `decision` and `waiting` in `POST /api/questions`; answering a `waiting` request in the office becomes an instruction for the session. Contract in `docs/CONTRACT-v2.md` §1.5.
+- **Visible plugin version (V1-20, #180):** `GET /api/versao` (version in use, channel, and the version registered by Claude Code) and a `v<version>` badge in the live office, with a warning when the registry diverges.
+- **Model and effort in the launcher (V1-57, #256):** the "➕ New session" form gets the Model and Effort selectors, which start at "Claude default" and remember the last choice.
+- **Conversation in Live activity (V1-34, #211):** the feed shows the agent's narration between tools and the final answer of the turn, with consecutive commands collapsed. The text is not written to a log or to disk.
+- **Reasoning in the feed (V1-35, #212):** the agent's reasoning appears as "💭 Reasoning", always collapsed, when the model delivers it with text.
+- **Lead's warm cache (V1-37, #214):** while a subagent runs, the plugin renews the lead's cache every 50 min (up to 6 times; `0` turns it off) and the feed shows "♻️ Cache refreshed".
+- **Inactive lead (V1-38, #215):** a lead linked to a board card, idle and with no subagent, gets the "inactive" badge and warns the Project Manager once (timeout in `ESCRITORIO_PARADO_SEG`, default 120 s).
 
-### Alterado
-- **Desempenho:** CPU do escritório 3D de cerca de 22 ms para o alvo de 5 ms por frame, com medidor de fps, teto de 30 fps, modo ocioso e pausa com aba oculta, sombras sob demanda, rótulos CSS2D só quando algo muda, geometria estática mesclada por material e personagens com menos malhas (#56 a #63).
-- O Three.js agora vem embutido no HTML do escritório, em vez do CDN, com a licença no `NOTICE` (#154).
-- As cópias `plugin/server/` e `plugin/office/` são versionadas e conferidas por teste; o `sync-plugin` também copia `plugin/agents/` (#13, #14, #137).
-- **Desempenho com 24 a 30 agentes (V1-11, #158):** cada personagem passa a ser um corpo único com esqueleto (1 draw call e 1 projetor de sombra no lugar de ~12 e 4), as sombras de contato de todos os agentes viram um só `InstancedMesh`, o clique no agente usa uma caixa por osso, caneca, efeitos e halo só ficam na cena quando aparecem, materiais transparentes de dupla face usam passada única e o CSS2D deixa de refazer as matrizes da cena. Com 24 agentes os draw calls caem de 619 para ~280 e o frame cai ~35%. Com mais de 16 agentes a sombra é recalculada a 7,5 Hz (era 15) e as telas dos monitores animam a 4 Hz (era 7); o assento da cadeira de líder virou uma malha só. Para medir, `#demo&perf&agentes=N` (só medição) cria N agentes no Demo.
-- **Pacote enxuto (V1-13, #160):** o pacote publicado não leva testes, `tsconfig.json` nem a página POC; `/escritorio-poc` só existe com `ESCRITORIO_DEV=1`.
-- **Só `start_session` e `ExitPlanMode` ficam só no app (V1-28, #201):** as demais ferramentas `mcp__ccd_*` (como `update_plan` e `wrap_up`) são decididas com Permitir/Negar no escritório.
-- **Espera com ampulheta (V1-23, #188):** quem espera trabalho em curso fica na mesa com ⏳, e LT e GP não vão mais ao sofá.
-- **Fim de linha LF (V1-17, #175):** o `.gitattributes` fixa LF no índice e no disco, e o `dev/eol-test.mjs` guarda a regra.
-- **Kanban: clique abre o detalhe (V1-52, #238):** clicar no card sempre abre os detalhes, com o link do PR; ir ao LT virou o botão "Ir para o LT" no detalhe.
-- **Kanban: In Progress, Review e Done exigem LT e Dev (V1-40, #217):** quando o Project tem esses campos, o arraste e o movimento automático recusam a mudança sem `LT responsável` e `Dev` (exceções: rótulos `epico` e `sem-dev` e issue `not planned`).
+### Changed
+- **Performance:** 3D rendering CPU time down from about 22 ms to the 5 ms per frame target, with an fps meter, a 30 fps cap, idle mode and pause with a hidden tab, shadows on demand, CSS2D labels only when something changes, static geometry merged by material, and characters with fewer meshes (#56 to #63).
+- Three.js now comes embedded in the office's HTML instead of the CDN, with the license in `NOTICE` (#154).
+- The `plugin/server/` and `plugin/office/` copies are versioned and checked by a test; `sync-plugin` also copies `plugin/agents/` (#13, #14, #137).
+- **Performance with 24 to 30 agents (V1-11, #158):** each character became a single body with a skeleton (1 draw call and 1 shadow caster instead of ~12 and 4), the contact shadows of all agents became a single `InstancedMesh`, clicking an agent uses one box per bone, the mug, effects, and halo are only in the scene when they appear, double-sided transparent materials use a single pass, and CSS2D no longer recomputes the scene's matrices. With 24 agents the draw calls drop from 619 to ~280 and the frame time drops ~35%. With more than 16 agents the shadow is recomputed at 7.5 Hz (it was 15) and the monitor screens animate at 4 Hz (it was 7); the lead chair's seat became a single mesh. To measure, `#demo&perf&agentes=N` (measurement only) creates N agents in Demo.
+- **Lean package (V1-13, #160):** the published package doesn't include tests, `tsconfig.json`, or the POC page; `/escritorio-poc` only exists with `ESCRITORIO_DEV=1`.
+- **Only `start_session` and `ExitPlanMode` stay app-only (V1-28, #201):** the other `mcp__ccd_*` tools (such as `update_plan` and `wrap_up`) are decided with Allow/Deny in the office.
+- **Waiting with an hourglass (V1-23, #188):** whoever waits for work in progress stays at the desk with ⏳, and the lead and the Project Manager no longer go to the sofa.
+- **LF line endings (V1-17, #175):** `.gitattributes` fixes LF in the index and on disk, and `dev/eol-test.mjs` guards the rule.
+- **Kanban: clicking opens the detail (V1-52, #238):** clicking a card always opens its details, with the PR link; going to the lead became the "Go to the lead" button in the detail.
+- **Kanban: In Progress, Review, and Done require a lead and a Dev (V1-40, #217):** when the Project has these fields, dragging and the automatic move refuse the change without `LT responsável` (lead) and `Dev` (exceptions: the `epico` and `sem-dev` labels and an issue closed as `not planned`).
 
-### Corrigido
-- Sessão aberta pelo app caía no projeto da pasta spare, e o escritório ao vivo escondia sessões além de 3 líderes (#79, #80).
-- Opções rápidas da conversa liberavam o agente sem confirmação, e pedidos de permissão eram desviados ao navegador mesmo quando o modo de permissão aprovaria (#2, #10).
-- O quadro do GitHub perdia o vínculo depois que o servidor reiniciava (#71).
-- Redimensionar para uma proporção mais estreita não reenquadrava a visão geral (#1).
-- O cartão de permissão ganhou prazo real (`expiresAt`), e a permissão pendente não some mais quando chega uma pergunta no mesmo agente (#84, #85).
-- **Kanban: o card que saiu de Review não volta sozinho (K7):** um card movido de Review para outra coluna (por exemplo, devolvido a In Progress depois de uma reprovação) fica retido: o gatilho de PR aberto não o leva de volta a Review nem sugere isso, mesmo depois do congelamento de 10 min e do reinício do servidor. Ele é solto quando é visto de novo em Review ou Done.
-- Pergunta do `wrap_up` respondida no chat continuava aberta no escritório; agora fecha (V1-29, #202).
-- O OK de permissão dado no escritório fazia o `start_session` falhar; agora o aviso "Aprove no app do Claude" aparece sem Permitir/Negar (V1-24, #189).
-- Sub-agentes sumiam do escritório depois de reiniciar o servidor, e o líder esperando a equipe aparecia no sofá (V1-22, #182).
-- O pacote publicado citava o repositório privado; agora só cita o marketplace público (V1-26, #198).
-- As ferramentas do plugin não carregavam em algumas sessões ("listing their tools failed"): o registro de ferramentas agora vem antes dos comandos e cada registro tem o seu próprio tratamento de falha.
-- Os personagens andavam travados desde a otimização de desempenho: o esqueleto agora é atualizado em todo quadro (V1-54, #253).
-- O pedido de permissão sumia do escritório na hora em que era feito; agora o cartão fica até a decisão real (V1-55, #254).
-- O sub-agente parado pelo usuário (Stop) seguia no escritório como trabalhando; agora sai em poucos segundos (V1-58, #258).
-- O sub-agente que espera uma tarefa em segundo plano sumia do escritório e o LT era marcado parado (V1-53, #247).
-- "Compactar com foco" falhava nas sessões do app; agora usa o caminho do app e o botão virou ícone, desabilitado com explicação quando o host não compacta (V1-30, #206).
+### Fixed
+- A session opened from the app was assigned to the spare folder's project, and the live office hid sessions beyond 3 leads (#79, #80).
+- The chat's quick options released the agent without confirmation, and permission requests were diverted to the browser even when the permission mode would approve them (#2, #10).
+- The GitHub board lost its link after the server restarted (#71).
+- Resizing to a narrower aspect ratio didn't reframe the overview (#1).
+- The permission card got a real deadline (`expiresAt`), and a pending permission no longer disappears when a question arrives on the same agent (#84, #85).
+- **Kanban: a card that left Review doesn't come back on its own (K7):** a card moved out of Review to another column (for example, sent back to In Progress after a rejection) is held: the open-PR trigger neither takes it back to Review nor suggests it, even after the 10 min freeze and a server restart. It is released when it is seen again in Review or Done.
+- A `wrap_up` question answered in the chat stayed open in the office; now it closes (V1-29, #202).
+- Allowing a permission in the office made `start_session` fail; now the "Approve in the Claude app" notice appears without Allow/Deny (V1-24, #189).
+- Subagents disappeared from the office after the server restarted, and the lead waiting for the team appeared on the sofa (V1-22, #182).
+- The published package cited the private repository; now it only cites the public marketplace (V1-26, #198).
+- The plugin's tools didn't load in some sessions ("listing their tools failed"): tool registration now comes before the commands, and each registration has its own failure handling.
+- Characters had been walking with stiff bodies since the performance optimization: the skeleton now updates on every frame (V1-54, #253).
+- The permission request vanished from the office the moment it was made; now the card stays until the real decision (V1-55, #254).
+- A subagent stopped by the user (Stop) stayed in the office as working; now it leaves within a few seconds (V1-58, #258).
+- A subagent waiting for a background task disappeared from the office and the lead was marked inactive (V1-53, #247).
+- "Compact with focus" failed in the app's sessions; now it uses the app's path and the button became an icon, disabled with an explanation when the host doesn't compact (V1-30, #206).
 
-### Segurança
-- **Revisão de segurança e privacidade (V1-6, #153):** o lançador `live-*.html`/`poc-*.html` do plugin passa a ser reescrito sem token 60 s depois de abrir o navegador, e a ativação limpa os que sobraram. Fora do Windows, a pasta de dados fica com `0700` e o token e os arquivos do Kanban com `0600`, inclusive quando já existiam. Novos `SECURITY.md` (relato pelo private vulnerability reporting) e `PRIVACIDADE.md`, ambos no pacote de distribuição, e o README recomenda o escopo mínimo do token do Kanban.
+### Security
+- **Security and privacy review (V1-6, #153):** the plugin's `live-*.html`/`poc-*.html` launcher is now rewritten without the token 60 s after opening the browser, and activation cleans up the ones left over. Outside Windows, the data folder has `0700` and the token and the Kanban files have `0600`, including when they already existed. New `SECURITY.md` (reporting through private vulnerability reporting) and `PRIVACIDADE.md`, both in the distribution package, and the README recommends the minimum scope for the Kanban token.
 
-[Não lançado]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/victorciurlini/escritorio-agentes-marketplace/releases/tag/v1.0.0

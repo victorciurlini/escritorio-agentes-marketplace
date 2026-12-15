@@ -1,6 +1,7 @@
 // Regra do board (#217): nenhum card em In Progress, Review ou Done sem `LT responsável` e `Dev`.
 // Espelho da `avaliarRegra` de tools/card-log.mjs (tools/ não vai no pacote do plugin); o teste de paridade
 // em server/test-github-sync.mjs compara as duas. Funções puras, sem rede.
+import { msg } from './mensagens.mjs'
 
 export const COLUNAS_COM_REGRA = { in_progress: 'In Progress', review: 'Review', done: 'Done' }
 export const NAO_REGISTRADO = 'não registrado (anterior ao card-log)' // conta como preenchido (legado)
@@ -31,9 +32,12 @@ export function faltasParaMover(fields, card, toColumn) {
   return avaliarRegraBoard({ coluna: toColumn, lt: card.lt, dev: card.dev, rotulos: card.labels, motivoFechamento: card.stateReason })
 }
 
-// Mensagem em português para o usuário (a UI a mostra no toast e devolve o card).
-export function mensagemRecusa(card, toColumn, faltas) {
-  const nome = COLUNAS_COM_REGRA[String(toColumn).toLowerCase()] || String(toColumn)
-  const ident = card && card.number != null ? `Card #${card.number}` : 'Este card'
-  return `${ident} não pode ir para ${nome}: falta ${faltas.join(' e ')}. Use o card-log.`
+// Mensagem para o usuário (a UI a mostra no toast e devolve o card). V1-73 (#291): mensagem do catálogo, com código e parâmetros;
+// o texto em português é o de sempre. `faltas` são nomes de campo do Project (dado, não traduzem): 1 ou 2 itens.
+export function mensagemRecusaMsg(card, toColumn, faltas) {
+  const coluna = COLUNAS_COM_REGRA[String(toColumn).toLowerCase()] || String(toColumn)
+  const ident = card && card.number != null ? msg('kanban.recusa-card', { n: card.number }) : msg('kanban.recusa-este-card')
+  return faltas.length === 2 ? msg('kanban.recusa-2', { ident, coluna, a: faltas[0], b: faltas[1] }) : msg('kanban.recusa-1', { ident, coluna, a: faltas.join(' e ') })
 }
+// Só o texto em português (mesma assinatura de antes; o teste de paridade com tools/card-log.mjs compara este texto).
+export const mensagemRecusa = (card, toColumn, faltas) => mensagemRecusaMsg(card, toColumn, faltas).texto

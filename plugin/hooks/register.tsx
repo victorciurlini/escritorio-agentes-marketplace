@@ -2,13 +2,48 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { OfficeProject, PainelAsk } from '../types'
-import { adicionarFerramentas, ferramentasFaltando, createCallRegistry, permWaitMs, endTurnFor, registerCall, settleCall, settleCallById, unwatchPermission, watchPermission, type PendingCall, type PermWaiter, PEDIR_DESCRICAO, PEDIR_NAME, PEDIR_SCHEMA, PEDIR_TOOL, WRAP_UP_TOOL, decisaoQuestions, parseDecisao, parseWrapUp, perguntaNoFimDoTurno, respostaDecisao, FILE_TOOLS, PERGUNTAR_DESCRICAO, PERGUNTAR_NAME, PERGUNTAR_SCHEMA, PERGUNTAR_TOOL, buildFile, parsePergunta, perguntaQuestions, raceAsk, respostaTexto, needsRedetect, parseCardArg, planProjectChange, projectFromGit, nativeAnswers, shouldResume, pollOffice, raceAnswer, raceDecision, rememberFile, shouldPublishPermission, isOnlyInApp, classifySessionRefusal, classifySessionResult, appSessionLink, startSessionInfo, START_SESSION_TOOL, permissionExpiresAt, summarize, takeFiles, COMMAND_PRAZO_MS, COMPACT_PRAZO_MS, compactVia, compactVeto, isCompactIndisponivel, type CompactSeen, createHandoffTracker, isHandoffInstruction, errText, modelOutcome, parseCommandInstruction, raceDeadline, profileInfo, listProfiles, classifyHealth, nodeCheck, problemMessage, resolvePort, serverUrl, rememberSub, resumeSubs, parseGpArg, ehWsl, abridores, motivoSemAbridor, TOAST_SEM_NAVEGADOR_AO_VIVO, TOAST_SEM_NAVEGADOR_DEMO, TEXTO_WSL_ABRIU, textoLink, textoFalhaAoVivo, textoSemTicket, textoLinkIndisponivel, textoFalhaDemo, parsePapelMarcador, semGpKey, gerenteAtual, manualGerente, GP_PERGUNTA, GP_SIM, GP_NAO, GP_PRAZO_MS, GP_SECTION_ID, classificarErroSonda, limparErroSonda, sondaNegada, linhasDe, contarLinhas, contarThinking, resumirAgentes, temComando, resumirFork, formatarSonda, createConversa, parseKeepaliveMin, parseKeepaliveMax, decidirKeepalive, haSubVivo, linhaDoAgente, fimDoSub, decidirSub, contarSegundoPlano, contarPorStatus, eventoCache, KEEPALIVE_PROMPT, type LeitorConversa, type SondaResultado, type GpModo, type LiveSub } from './bridge'
+import { adicionarFerramentas, ferramentasFaltando, createCallRegistry, permWaitMs, endTurnFor, registerCall, settleCall, settleCallById, unwatchPermission, watchPermission, type PendingCall, type PermWaiter, PEDIR_NAME, PEDIR_TOOL, toolsSpec, WRAP_UP_TOOL, decisaoQuestions, parseDecisao, parseWrapUp, perguntaNoFimDoTurno, respostaDecisao, FILE_TOOLS, PERGUNTAR_NAME, PERGUNTAR_TOOL, buildFile, parsePergunta, perguntaQuestions, raceAsk, respostaTexto, needsRedetect, parseCardArg, planProjectChange, projectFromGit, nativeAnswers, shouldResume, pollOffice, raceAnswer, raceDecision, rememberFile, shouldPublishPermission, isOnlyInApp, classifySessionRefusal, classifySessionResult, appSessionLink, startSessionInfo, START_SESSION_TOOL, permissionExpiresAt, summarize, takeFiles, COMMAND_PRAZO_MS, COMPACT_PRAZO_MS, compactVia, compactVeto, isCompactIndisponivel, type CompactSeen, createHandoffTracker, isHandoffInstruction, errText, modelOutcome, parseCommandInstruction, raceDeadline, profileInfo, listProfiles, classifyHealth, nodeCheck, problemMessage, resolvePort, serverUrl, rememberSub, resumeSubs, parseGpArg, ehWsl, abridores, motivoSemAbridor, toastSemNavegadorAoVivo, toastSemNavegadorDemo, textoWslAbriu, textoLink, textoFalhaAoVivo, textoSemTicket, textoLinkIndisponivel, textoFalhaDemo, parsePapelMarcador, semGpKey, gerenteAtual, manualGerente, gpPergunta, gpSim, gpNao, gpCabecalho, GP_PRAZO_MS, GP_SECTION_ID, classificarErroSonda, limparErroSonda, sondaNegada, linhasDe, contarLinhas, contarThinking, resumirAgentes, temComando, resumirFork, formatarSonda, createConversa, parseKeepaliveMin, parseKeepaliveMax, decidirKeepalive, haSubVivo, linhaDoAgente, decidirFimSub, fimSubPrecisaDaLista, HANDBACK_TOOL, handbackEntregue, idDaTarefaEmSegundoPlano, lembrarDonoDaTarefa, linhaEsperando, reservaPropria, decidirSub, contarSegundoPlano, contarPorStatus, eventoCache, keepalivePrompt, erroDoServidor, type LeitorConversa, type SondaResultado, type GpModo, type LiveSub } from './bridge'
 import { effortDoHook, forgetInstruction, promptSource, rememberInstruction, type PendingInstructions } from './bridge'
 import type { CastSource } from './bridge'
 import type { Problem } from './bridge'
 import type { CommandInstruction, CommandResult } from './bridge'
 import type { AskOutcome, FileChange, QuestionState, Waiting } from './bridge'
 import { ehPainelAsk, idPainelAsk, linhasDoPainel, usaPainelNoTerminal } from './bridge'
+import { definirIdioma, detectarIdioma, ehEtiqueta, tr, type Idioma } from './idioma'
+
+// V1-74 (#292): idioma do que o usuário lê vindo do plugin. Regra: ESCRITORIO_LANG > arquivo ~/.escritorio-agentes/idioma > sistema
+// (detectarIdioma, em idioma.ts). Resolvido UMA vez por carga do módulo; o hot reload zera o módulo, por isso todo caminho que pode
+// rodar antes do session.start aguarda `resolverIdioma` (ui.render, command.run, tool.call, classic.PermissionRequest e o ensureServer).
+// Nunca lança e só faz leituras locais e rápidas (env, um arquivo pequeno, session.info). ATENÇÃO: `$.env.get` só aceita nome LITERAL.
+async function lerIdioma($: EngineInterface): Promise<Idioma> {
+  let env: unknown
+  try { env = await $.env.get('ESCRITORIO_LANG') } catch { env = undefined }
+  if (ehEtiqueta(env)) return detectarIdioma({ env })
+  let arquivo: unknown
+  try {
+    const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
+    if (home) arquivo = await $.fs.read(`${String(home).replace(/\\/g, '/')}/.escritorio-agentes/idioma`)
+  } catch {
+    arquivo = undefined // sem arquivo: segue para o sistema
+  }
+  if (ehEtiqueta(arquivo)) return detectarIdioma({ arquivo })
+  let plataforma: string | undefined
+  try { plataforma = String((await $.session.info())?.platform ?? '') } catch { plataforma = undefined }
+  let intl: unknown
+  try { intl = typeof Intl !== 'undefined' ? new Intl.DateTimeFormat().resolvedOptions().locale : undefined } catch { intl = undefined }
+  let lcAll: unknown
+  let lcMessages: unknown
+  let lang: unknown
+  try { lcAll = await $.env.get('LC_ALL') } catch { lcAll = undefined }
+  try { lcMessages = await $.env.get('LC_MESSAGES') } catch { lcMessages = undefined }
+  try { lang = await $.env.get('LANG') } catch { lang = undefined }
+  return detectarIdioma({ plataforma, intl, lcAll, lcMessages, lang })
+}
+let idiomaP: Promise<void> | null = null
+function resolverIdioma($: EngineInterface): Promise<void> {
+  if (!idiomaP) idiomaP = lerIdioma($).then(definirIdioma, () => {}) // nunca rejeita: sem leitura, fica o padrão ('pt')
+  return idiomaP
+}
 
 // Projeto desta sessão (raiz git ou pasta atual). Um escritório por projeto.
 const project = atom({ plugin: 'escritorio-agentes', key: 'project' } as const, null, {
@@ -163,17 +198,17 @@ async function openOfficeLocal($: EngineInterface): Promise<string> {
   const hashPart = `#project=${encodeURIComponent(p.name)}&key=${encodeURIComponent(p.key)}`
   const launcher = `${base}/offices/${p.key}.html`
   const html =
-    '<!doctype html><meta charset="utf-8"><title>Escritório</title>' +
+    tituloLancador() +
     `<script>location.replace('../office/escritorio-agentes.html${hashPart.replace(/'/g, '%27')}')</script>`
   await $.fs.write(launcher, html)
 
   const ab = await abrirNoNavegador($, { arquivo: launcher })
   if (!ab.ok) {
-    $.ui.toast(TOAST_SEM_NAVEGADOR_DEMO)
+    $.ui.toast(toastSemNavegadorDemo())
     return textoFalhaDemo(ab.nativo, ab.motivo, ab.wsl, ab.distro)
   }
-  $.ui.toast(`Escritório de ${p.name} aberto no navegador`)
-  return `Escritório de Agentes de ${p.name} aberto no navegador.`
+  $.ui.toast(tr('Escritório de {nome} aberto no navegador', { nome: p.name }))
+  return tr('Escritório de Agentes de {nome} aberto no navegador.', { nome: p.name })
 }
 
 // Contrato v2 §1.4: abre o escritório servido pelo servidor local (modo ao vivo), com o token só no
@@ -234,15 +269,15 @@ async function promoverGp($: EngineInterface, modo: GpModo): Promise<{ text: str
       }
       souGerente = false
       souPo = false
-      return { text: `Esta sessão ficou como LT em ${p.name}; o escritório não vai mais promovê-la (use /escritorio gp para voltar a ser o Gerente de Projeto).` }
+      return { text: tr('Esta sessão ficou como LT em {nome}; o escritório não vai mais promovê-la (use /escritorio gp para voltar a ser o Gerente de Projeto).', { nome: p.name }) }
     }
     if (modo === 'po') {
       if (!(await ready($))) return null
-      if (!(await setRoleComRetry($, p, sid, 'po'))) return { text: 'Não consegui marcar esta sessão como PO agora; use o botão "Marcar como PO" no painel do escritório.' }
+      if (!(await setRoleComRetry($, p, sid, 'po'))) return { text: tr('Não consegui marcar esta sessão como PO agora; use o botão "Marcar como PO" no painel do escritório.') }
       souPo = true
       souGerente = false
-      $.ui.toast(`Esta sessão agora é o PO de ${p.name}`)
-      return { text: `Esta sessão agora é o PO (Product Owner) de ${p.name}. Para voltar a LT: botão "Voltar a LT" no painel do escritório.` }
+      $.ui.toast(tr('Esta sessão agora é o PO de {nome}', { nome: p.name }))
+      return { text: tr('Esta sessão agora é o PO (Product Owner) de {nome}. Para voltar a LT: botão "Voltar a LT" no painel do escritório.', { nome: p.name }) }
     }
     if (modo === 'abrir') {
       if (souPo) return null // sessão PO que roda /escritorio ou clica em "Abrir escritório" não vira GP
@@ -267,23 +302,24 @@ async function promoverGp($: EngineInterface, modo: GpModo): Promise<{ text: str
     const g = gerenteAtual(st.json?.sessions, sid)
     if (g.id && !g.self) {
       let resp = ''
+      const sim = gpSim() // o mesmo texto que foi exibido é o que se compara com a resposta
       try {
-        const r = await withDeadline($, Promise.resolve($.ui.ask(GP_PERGUNTA, { options: [GP_SIM, GP_NAO], header: 'Gerente de Projeto' })), GP_PRAZO_MS)
+        const r = await withDeadline($, Promise.resolve($.ui.ask(gpPergunta(), { options: [sim, gpNao()], header: gpCabecalho() })), GP_PRAZO_MS)
         resp = r.ok ? String(r.value) : ''
       } catch {
         resp = ''
       }
-      if (resp !== GP_SIM) return { text: `Já existe um Gerente de Projeto em ${p.name}; esta sessão continua como LT.` }
+      if (resp !== sim) return { text: tr('Já existe um Gerente de Projeto em {nome}; esta sessão continua como LT.', { nome: p.name }) }
     }
     if (g.self) {
       souGerente = true
     } else if (!(await setRoleComRetry($, p, sid, 'manager'))) {
-      return { text: 'Não consegui tornar esta sessão o Gerente de Projeto agora; use o botão "Tornar Gerente" no painel do escritório.' }
+      return { text: tr('Não consegui tornar esta sessão o Gerente de Projeto agora; use o botão "Tornar Gerente" no painel do escritório.') }
     }
     souGerente = true
     souPo = false
-    $.ui.toast(`Esta sessão agora é o Gerente de Projeto de ${p.name}`)
-    return { text: `Esta sessão agora é o Gerente de Projeto de ${p.name}. Para desligar: /escritorio lt.`, context: [manualGerente(p.name, sid)] }
+    $.ui.toast(tr('Esta sessão agora é o Gerente de Projeto de {nome}', { nome: p.name }))
+    return { text: tr('Esta sessão agora é o Gerente de Projeto de {nome}. Para desligar: /escritorio lt.', { nome: p.name }), context: [manualGerente(p.name, sid)] }
   } catch {
     return null
   }
@@ -297,7 +333,7 @@ async function marcarPoPeloMarcador($: EngineInterface): Promise<void> {
     const sid = await sessionId($)
     if (!(await ready($))) { souPo = false; return }
     if (souGerente) { souPo = false; return } // virou GP enquanto isso: não rebaixa
-    if (await setRoleComRetry($, p, sid, 'po', 8)) $.ui.toast(`Esta sessão entrou como PO em ${p.name}`)
+    if (await setRoleComRetry($, p, sid, 'po', 8)) $.ui.toast(tr('Esta sessão entrou como PO em {nome}', { nome: p.name }))
     else souPo = false // servidor antigo (400) ou fora do ar: ignora sem erro
   } catch {
     souPo = false
@@ -345,7 +381,7 @@ async function openOfficeLive($: EngineInterface): Promise<string | null> {
   const base = String($.plugin.root).replace(/\\/g, '/')
   const target = `${await baseUrl($)}/office?project=${encodeURIComponent(p.key)}#token=${token}`
   const launcher = `${base}/offices/live-${p.key}.html`
-  await $.fs.write(launcher, `<!doctype html><meta charset="utf-8"><title>Escritório</title><script>location.replace(${JSON.stringify(target)})</script>`)
+  await $.fs.write(launcher, tituloLancador() + `<script>location.replace(${JSON.stringify(target)})</script>`)
   const info = await $.session.info()
   const nativePath = info.platform === 'windows' ? launcher.replace(/\//g, '\\') : launcher
   // No WSL o lançador (file://) costuma não abrir no navegador do Windows; um ticket http://127.0.0.1 abre pelo wslview/cmd.exe.
@@ -359,25 +395,26 @@ async function openOfficeLive($: EngineInterface): Promise<string | null> {
   }
   if (!ab.ok) {
     // Não cai no Demo: o servidor está de pé. Entrega um ticket novo (o anterior pode ter sido tocado por um abridor que falhou).
-    $.ui.toast(TOAST_SEM_NAVEGADOR_AO_VIVO)
+    $.ui.toast(toastSemNavegadorAoVivo())
     const novo = await pedirTicket($, p.key)
     return novo ? textoFalhaAoVivo(novo) : textoSemTicket()
   }
-  $.ui.toast(`Escritório de ${p.name} aberto ao vivo`)
-  const base2 = `Escritório de Agentes de ${p.name} aberto no navegador (ao vivo).`
-  return ab.wsl ? `${base2}\n${TEXTO_WSL_ABRIU}` : base2
+  $.ui.toast(tr('Escritório de {nome} aberto ao vivo', { nome: p.name }))
+  const base2 = tr('Escritório de Agentes de {nome} aberto no navegador (ao vivo).', { nome: p.name })
+  return ab.wsl ? `${base2}\n${textoWslAbriu()}` : base2
 }
 
 // #153 (A1): os lançadores live-*.html e poc-*.html levam o token em texto no fragmento. Depois de 60 s
 // o mesmo arquivo é reescrito sem token; um novo open do mesmo arquivo cancela o timer anterior, e a
 // varredura da ativação limpa o que sobrou de execuções antigas (sem ler o conteúdo).
-const LAUNCHER_STUB = '<!doctype html><meta charset="utf-8"><title>Escritório</title><p>Este atalho expirou. Abra o escritório de novo com o comando /escritorio.</p>'
+const tituloLancador = (): string => '<!doctype html><meta charset="utf-8"><title>' + tr('Escritório@@título do atalho') + '</title>'
+const launcherStub = (): string => tituloLancador() + '<p>' + tr('Este atalho expirou. Abra o escritório de novo com o comando /escritorio.') + '</p>'
 const LAUNCHER_TTL_MS = 60000
 const launcherTimers = new Map<string, { timer?: { cancel?: () => void } }>()
 
 async function stubLauncher($: EngineInterface, launcher: string): Promise<void> {
   try {
-    await $.fs.write(launcher, LAUNCHER_STUB)
+    await $.fs.write(launcher, launcherStub())
   } catch (err) {
     try {
       $.ui.log(`escritorio: não limpei o lançador: ${errText(err)}`, { to: 'debug' })
@@ -471,6 +508,14 @@ const liveSubs = new Map<string, LiveSub>()
 // (`background_tasks` do último classic.SubagentStop de cada um) para quando `$.agent.list()` falha.
 const subsEmEspera = new Set<string>()
 const bgReserva = new Map<string, number>()
+// V1-77 (#299): dono de cada tarefa em segundo plano (`result.backgroundTaskId` do retorno da ferramenta; '' = líder), sub-agentes que entregaram o
+// relatório (SubagentHandback com sucesso) e a última atividade de cada sub (para a leitura de `$.agent.list()` não passar por cima de uma retomada).
+const donosTarefa = new Map<string, string>()
+const subsEntregues = new Set<string>()
+const ultimaAtividadeSub = new Map<string, number>()
+let geracaoAtividade = 0
+// V1-77: o poll do servidor falhou (fora do ar) e ainda não voltou: na volta reenvia os subs vivos mesmo com `known: true`.
+let pollFalhou = false
 // Último número de comandos próprios do líder em segundo plano enviado ao escritório (session.background).
 let bgLider = 0
 // V1-57 (#256): último effort efetivo da sessão principal enviado ao escritório (session.effort); só reenvia quando muda.
@@ -489,6 +534,7 @@ function leitorConversa($: EngineInterface): LeitorConversa {
 function endAgent($: any, agentId: string, ok: boolean, parado = false) {
   liveSubs.delete(agentId)
   subsEmEspera.delete(agentId)
+  subsEntregues.delete(agentId)
   bgReserva.delete(agentId)
   ausenciasSub.delete(agentId)
   if (!liveSubs.size && !subsEmEspera.size) pararReconciliacao()
@@ -501,6 +547,33 @@ function endAgent($: any, agentId: string, ok: boolean, parado = false) {
 function subAgiu(agentId: string | undefined) {
   if (agentId) endedAgents.delete(agentId)
   if (agentId) subsEmEspera.delete(agentId)
+  if (agentId) {
+    bgReserva.delete(agentId) // V1-77: a reserva é do último SubagentStop; um sub que age de novo ainda não parou
+    ultimaAtividadeSub.delete(agentId)
+    ultimaAtividadeSub.set(agentId, ++geracaoAtividade)
+    if (ultimaAtividadeSub.size > 300) ultimaAtividadeSub.delete(ultimaAtividadeSub.keys().next().value as string)
+  }
+}
+// V1-77 (#299): o sub agiu depois de `desde` (geração lida antes de um await)?
+const subAgiuDesde = (agentId: string, desde: number): boolean => (ultimaAtividadeSub.get(agentId) ?? 0) > desde
+// V1-77 (#299): UMA regra de fim para o `turn.complete` do sub e para o `agent.report` (`decidirFimSub`): espera (agent.wait, uma vez por espera, nunca agent.end) ou encerra.
+async function fimDeSub($: EngineInterface, agentId: string, o: { origem: 'turno' | 'relatorio'; parado: boolean; falhou: boolean; ok: boolean }) {
+  const entrada = { parado: o.parado, falhou: o.falhou, ok: o.ok, entregue: subsEntregues.has(agentId) }
+  const precisaLista = fimSubPrecisaDaLista(entrada)
+  if (precisaLista && o.origem === 'relatorio' && subsEmEspera.has(agentId)) return // já esperando (o turn.complete decidiu): o relatório só repete o aviso; a reconciliação fecha se acabar
+  const desde = geracaoAtividade
+  const lista = precisaLista ? await listaDeAgentes($) : undefined
+  if (subAgiuDesde(agentId, desde)) return // voltou a agir (turn.step/tool.call/agent.spawn) enquanto a lista era lida: não decide nada
+  const d = decidirFimSub({ ...entrada, entregue: subsEntregues.has(agentId), linha: lista ? linhaDoAgente(lista, agentId) : null, reserva: bgReserva.get(agentId) ?? 0 })
+  if (d.acao === 'esperar' && !endedAgents.has(agentId)) {
+    if (!subsEmEspera.has(agentId)) {
+      subsEmEspera.add(agentId)
+      void emit($, 'agent.wait', { agentId, motivo: 'segundo-plano' })
+    }
+    armarReconciliacao($)
+  } else {
+    endAgent($, agentId, d.ok, d.parado === true)
+  }
 }
 // V1-53: lê `$.agent.list()` com prazo curto; undefined se falhou, foi recusada ou demorou.
 async function listaDeAgentes($: EngineInterface): Promise<unknown[] | undefined> {
@@ -515,13 +588,22 @@ async function listaDeAgentes($: EngineInterface): Promise<unknown[] | undefined
 // o engine não dispara o SubagentStop ao parar um sub (a linha vira `killed`). Lista indisponível (undefined) não fecha nada.
 // Linha ausente fecha só na 2ª reconciliação seguida (ausenciasSub), para não matar um spawn que ainda não consta da lista.
 const ausenciasSub = new Map<string, number>()
-function reconciliarSubs($: EngineInterface, lista: unknown[] | undefined) {
+// V1-77 (#299): `desde` = geração lida antes de o `await` da lista; sub que agiu depois dela fica para a próxima rodada (a lista pode ser anterior à retomada).
+// Achou `waiting` num sub vivo que não está em espera e não entregou o relatório: emite `agent.wait` (a rede de segurança do turn.complete/agent.report).
+function reconciliarSubs($: EngineInterface, lista: unknown[] | undefined, desde = Infinity) {
   if (!lista) return
   for (const id of new Set([...liveSubs.keys(), ...subsEmEspera])) {
+    if (subAgiuDesde(id, desde)) continue
     const d = decidirSub(lista, id, ausenciasSub.get(id) ?? 0)
     if (d.acao === 'fechar') endAgent($, id, d.ok === true, d.parado === true)
-    else if (d.ausencias > 0) ausenciasSub.set(id, d.ausencias)
-    else ausenciasSub.delete(id)
+    else {
+      if (d.ausencias > 0) ausenciasSub.set(id, d.ausencias)
+      else ausenciasSub.delete(id)
+      if (!subsEmEspera.has(id) && !subsEntregues.has(id) && !endedAgents.has(id) && linhaEsperando(linhaDoAgente(lista, id))) {
+        subsEmEspera.add(id)
+        void emit($, 'agent.wait', { agentId: id, motivo: 'segundo-plano' })
+      }
+    }
   }
 }
 // Timer curto que reconcilia enquanto houver sub vivo (cancela sozinho quando não houver; sem sub não custa nada).
@@ -540,7 +622,8 @@ function armarReconciliacao($: EngineInterface) {
       if (!liveSubs.size && !subsEmEspera.size) { pararReconciliacao(); return }
       reconcOcupada = true
       try {
-        reconciliarSubs($, await listaDeAgentes($))
+        const desde = geracaoAtividade
+        reconciliarSubs($, await listaDeAgentes($), desde)
       } catch {
         // a reconciliação nunca derruba nada
       } finally {
@@ -655,7 +738,7 @@ function reportProblem($: EngineInterface, p: Problem) {
   const msg = problemMessage(p, currentPort)
   try {
     $.ui.toast(msg)
-    void Promise.resolve($.ui.notify(msg, { title: 'Escritório de Agentes' })).catch(() => {})
+    void Promise.resolve($.ui.notify(msg, { title: tr('Escritório de Agentes@@título da notificação') })).catch(() => {})
   } catch {
     // sem toast: a mensagem segue no /escritorio
   }
@@ -675,6 +758,7 @@ async function checkNode($: EngineInterface): Promise<Problem | null> {
 
 // Garante o servidor: checa /api/health; se não responde, inicia DESTACADO (sobrevive à sessão).
 async function ensureServer($: EngineInterface): Promise<boolean> {
+  await resolverIdioma($) // os avisos (problemMessage) saem no idioma certo, mesmo num caminho que rodou antes do session.start
   if (Date.now() < failUntil) return false
   const h = await probe($)
   if (h === 'ours') return true
@@ -842,7 +926,7 @@ async function handleAsk($: EngineInterface, e: any, next: any): Promise<any> {
       void answerAs($, pub.id, { answers: nativeAnswers(res.value) ?? {} })
       return res.value
     }
-    $.ui.toast('Pergunta respondida pelo escritório')
+    $.ui.toast(tr('Pergunta respondida pelo escritório'))
     return { result: { questions: e.questions, answers: res.answers } }
   } finally {
     stopped = true
@@ -944,15 +1028,15 @@ async function handlePerguntar($: EngineInterface, e: any): Promise<any> {
   const files = takeFiles(changedFiles, agentId ?? '')
   const pub = await publish($, { kind: 'ask', tool: PERGUNTAR_NAME, toolUseId: e.tool_use_id ?? '', questions: perguntaQuestions(p), files, ...(agentId ? { agentId } : {}) })
   // Escritório fechado (viewers 0) ou servidor fora: o aviso vai ao próprio Claude (toast e notificação) e o diálogo do chat responde.
-  const aviso = `${agentId ? 'Um sub-agente' : 'O Claude'} pergunta: ${p.pergunta}`.slice(0, 200)
+  const aviso = (agentId ? tr('Um sub-agente pergunta: {pergunta}', { pergunta: p.pergunta }) : tr('O Claude pergunta: {pergunta}', { pergunta: p.pergunta })).slice(0, 200)
   $.ui.toast(aviso)
-  if (!pub || pub.viewers === 0) void Promise.resolve($.ui.notify(aviso, { title: 'Escritório de Agentes' })).catch(() => {})
+  if (!pub || pub.viewers === 0) void Promise.resolve($.ui.notify(aviso, { title: tr('Escritório de Agentes@@título da notificação') })).catch(() => {})
   let stopped = false
   const remote = pub
     ? pollOffice(() => getQuestion($, pub.id, 3), { stop: () => stopped, maxMs: p.prazoMs, pauseMs: 300, sleep: ms => $.clock.sleep(ms) }).then(a => a ?? (Date.now() >= end ? ('timeout' as const) : null))
     : Promise.resolve(null)
   const chat = await perguntarNoChat($, {
-    titulo: p.header || 'Plugin',
+    titulo: p.header || tr('Plugin'),
     pergunta: p.pergunta,
     opcoes: p.opcoes.map(rotulo => ({ rotulo })),
     ask: () => $.ui.ask(p.pergunta, p.opcoes.length >= 2 ? { options: p.opcoes, ...(p.header ? { header: p.header } : {}) } : p.header ? { header: p.header } : undefined),
@@ -973,9 +1057,9 @@ async function handlePerguntar($: EngineInterface, e: any): Promise<any> {
   }
   if (pub) {
     if (out.from === 'chat') void answerAs($, pub.id, { answers: { [p.pergunta]: out.value } })
-    else if (out.from === 'timeout' || out.from === 'none') void answerAs($, pub.id, { answers: { [p.pergunta]: '(sem resposta no prazo)' } })
+    else if (out.from === 'timeout' || out.from === 'none') void answerAs($, pub.id, { answers: { [p.pergunta]: tr('(sem resposta no prazo)') } })
   }
-  if (out.from === 'office') $.ui.toast('Pergunta respondida pelo escritório')
+  if (out.from === 'office') $.ui.toast(tr('Pergunta respondida pelo escritório'))
   return { result: respostaTexto(p, out) }
 }
 
@@ -988,19 +1072,19 @@ async function handleDecisao($: EngineInterface, e: any): Promise<any> {
   const end = Date.now() + p.prazoMs
   const expiresAt = Math.round(end)
   const pub = await publish($, { kind: 'decision', tool: PEDIR_NAME, toolUseId: e.tool_use_id ?? '', questions: decisaoQuestions(p), recommended: p.recomendada, context: p.contexto, allowFreeText: true, expiresAt, ...(agentId ? { agentId } : {}) })
-  const aviso = `${agentId ? 'Um sub-agente' : 'O Claude'} pede uma decisão: ${p.pergunta}`.slice(0, 200)
+  const aviso = (agentId ? tr('Um sub-agente pede uma decisão: {pergunta}', { pergunta: p.pergunta }) : tr('O Claude pede uma decisão: {pergunta}', { pergunta: p.pergunta })).slice(0, 200)
   $.ui.toast(aviso)
-  if (!pub || pub.viewers === 0) void Promise.resolve($.ui.notify(aviso, { title: 'Escritório de Agentes' })).catch(() => {})
+  if (!pub || pub.viewers === 0) void Promise.resolve($.ui.notify(aviso, { title: tr('Escritório de Agentes@@título da notificação') })).catch(() => {})
   let stopped = false
   const remote = pub
     ? pollOffice(() => getQuestion($, pub.id, 3), { stop: () => stopped, maxMs: p.prazoMs, pauseMs: 300, sleep: ms => $.clock.sleep(ms) }).then(a => a ?? (Date.now() >= end ? ('timeout' as const) : null))
     : Promise.resolve(null)
   const chat = await perguntarNoChat($, {
-    titulo: 'Decisão',
+    titulo: tr('Decisão'),
     pergunta: p.pergunta,
     contexto: p.contexto || undefined,
     opcoes: p.opcoes.map((o, i) => ({ rotulo: o.rotulo, descricao: o.descricao || undefined, recomendada: p.recomendada === i })),
-    ask: () => $.ui.ask(p.contexto ? `${p.pergunta}\n\n${p.contexto}` : p.pergunta, { options: p.opcoes.map(o => o.rotulo), header: 'Decisão' }),
+    ask: () => $.ui.ask(p.contexto ? `${p.pergunta}\n\n${p.contexto}` : p.pergunta, { options: p.opcoes.map(o => o.rotulo), header: tr('Decisão') }),
   })
   const native = chat.answer
   native.catch(() => {}) // dispensado ou -p: o escritório ainda pode responder
@@ -1018,9 +1102,9 @@ async function handleDecisao($: EngineInterface, e: any): Promise<any> {
   }
   if (pub) {
     if (out.from === 'chat') void answerAs($, pub.id, { answers: { [p.pergunta]: out.value } })
-    else if (out.from === 'timeout' || out.from === 'none') void answerAs($, pub.id, { answers: { [p.pergunta]: '(sem resposta no prazo)' } })
+    else if (out.from === 'timeout' || out.from === 'none') void answerAs($, pub.id, { answers: { [p.pergunta]: tr('(sem resposta no prazo)') } })
   }
-  if (out.from === 'office') $.ui.toast('Decisão tomada pelo escritório')
+  if (out.from === 'office') $.ui.toast(tr('Decisão tomada pelo escritório'))
   return { result: respostaDecisao(p, out) }
 }
 
@@ -1032,7 +1116,7 @@ let lastMainTool = ''
 let mainTurnOrigin = ''
 const ASK_TOOLS: readonly string[] = ['AskUserQuestion', PERGUNTAR_TOOL, PEDIR_TOOL]
 function publishWaiting($: EngineInterface, tool: 'wrap_up' | 'fim-de-turno', w: Waiting, toolUseId = ''): void {
-  const questions = [{ question: w.question, header: 'Próximo passo', multiSelect: false, options: w.options.map(label => ({ label, description: '' })) }]
+  const questions = [{ question: w.question, header: tr('Próximo passo'), multiSelect: false, options: w.options.map(label => ({ label, description: '' })) }]
   void publish($, { kind: 'waiting', tool, toolUseId, questions, context: w.context, allowFreeText: true }).catch(() => {})
 }
 
@@ -1130,8 +1214,8 @@ async function handlePermission($: EngineInterface, e: any, next: any): Promise<
       case 'erro':
         throw fim.err
       case 'office':
-        $.ui.toast('Permissão decidida pelo escritório')
-        return fim.decision === 'allow' ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: 'Negado no escritório (navegador)' } }
+        $.ui.toast(tr('Permissão decidida pelo escritório'))
+        return fim.decision === 'allow' ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: tr('Negado no escritório (navegador)') } }
       case 'sinal':
       case 'abort':
         void answerAs($, id, {}) // decidida no app, fim de turno ou abortada: o cartão some só agora
@@ -1156,7 +1240,7 @@ async function handlePermission($: EngineInterface, e: any, next: any): Promise<
 async function runCommandInstruction($: EngineInterface, instructionId: string, cmd: CommandInstruction): Promise<void> {
   let res: CommandResult
   try {
-    res = cmd.command === 'exit' ? await runExit($) : cmd.command === 'model' && cmd.invalid ? { command: 'model', ok: false, error: 'argumento inválido' } : cmd.command === 'model' ? await runModel($, cmd.args) : await runCompact($, cmd.instructions)
+    res = cmd.command === 'exit' ? await runExit($) : cmd.command === 'model' && cmd.invalid ? { command: 'model', ok: false, error: tr('argumento inválido') } : cmd.command === 'model' ? await runModel($, cmd.args) : await runCompact($, cmd.instructions)
   } catch (err) {
     res = { command: cmd.command, ok: false, error: errText(err) }
   }
@@ -1185,7 +1269,7 @@ async function withDeadline<T>($: EngineInterface, p: Promise<T>, ms = COMMAND_P
 }
 
 async function runModel($: EngineInterface, args: string): Promise<CommandResult> {
-  if (!args) return { command: 'model', ok: false, error: 'informe o modelo (por exemplo /model sonnet)' }
+  if (!args) return { command: 'model', ok: false, error: tr('informe o modelo (por exemplo /model sonnet)') }
   const before = await readModel($)
   let run: Promise<{ text?: string }>
   try {
@@ -1234,7 +1318,7 @@ async function runCompact($: EngineInterface, instructions: string): Promise<Com
     }
     const r = await withDeadline($, run, COMPACT_PRAZO_MS)
     if (!r.ok) return !r.timeout && isCompactIndisponivel(r.error) ? runCompactCommand($, instructions) : { command: 'compact', ok: false, via: 'session', error: r.error }
-    if (r.value?.skip) return { command: 'compact', ok: false, via: 'session', error: 'um hook vetou a compactação' + (typeof r.value.skip === 'string' ? ' (' + r.value.skip.slice(0, 60) + ')' : '') }
+    if (r.value?.skip) return { command: 'compact', ok: false, via: 'session', error: tr('um hook vetou a compactação') + (typeof r.value.skip === 'string' ? ' (' + r.value.skip.slice(0, 60) + ')' : '') }
     return { command: 'compact', ok: true, via: 'session' }
   }
   return runCompactCommand($, instructions)
@@ -1252,7 +1336,7 @@ async function runCompactCommand($: EngineInterface, instructions: string): Prom
   if (!r.ok) return { command: 'compact', ok: false, via: 'command', error: r.error, ...(r.timeout ? {} : { unsupported: true }) } // prazo vencido não prova que o caminho não existe; rejeição do host prova
   const veto = compactVeto(compactSeen)
   if (veto) return { command: 'compact', ok: false, via: 'command', error: veto }
-  if (!compactSeen) return { command: 'compact', ok: false, via: 'command', unsupported: true, error: 'o /compact não compactou a conversa (nenhuma compactação confirmada)' }
+  if (!compactSeen) return { command: 'compact', ok: false, via: 'command', unsupported: true, error: tr('o /compact não compactou a conversa (nenhuma compactação confirmada)') }
   return { command: 'compact', ok: true, via: 'command' }
 }
 
@@ -1264,12 +1348,14 @@ function startPolling($: EngineInterface): void {
     if (busy) return
     busy = true
     try {
-      if (!(await ready($))) return
+      if (!(await ready($))) { pollFalhou = true; return }
       const p = await ensureProject($)
       const sid = await sessionId($)
       const r = await api($, 'GET', `/api/instructions?project=${encodeURIComponent(p.key)}&session=${encodeURIComponent(sid)}`)
       const eraPo = souPo // o reenvio do session.start (abaixo) devolve o papel de PO mesmo se o servidor reiniciado o perdeu
       if (r.json?.role === 'manager' || r.json?.role === 'po' || r.json?.role === 'lead') { souGerente = r.json.role === 'manager'; souPo = r.json.role === 'po' } // V1-16: rebaixamento/promoção feitos pelo painel (V1-47: e a marcação como PO)
+      const voltouDoAr = pollFalhou && r.json != null // V1-77 (#299): o servidor esteve fora e voltou
+      if (r.json != null) pollFalhou = false
       if (shouldResume(r.json?.known, lastResumeAt, Date.now())) {
         // O servidor reiniciou e não conhece esta sessão: avisa de novo (cwd, modelo) para ela voltar ao escritório.
         lastResumeAt = Date.now()
@@ -1285,6 +1371,12 @@ function startPolling($: EngineInterface): void {
         armarReconciliacao($) // V1-58: e a reconciliação dos subs vivos
         if (bgLider > 0) void emit($, 'session.background', { n: bgLider })
         if (effortEnviado) void emit($, 'session.effort', { effort: effortEnviado }) // V1-57: e o effort efetivo
+      } else if (voltouDoAr && r.json?.known === true) {
+        // V1-77 (#299): o servidor reiniciou mas outro evento da sessão já a recriou (known:true) e os subs vivos sumiram: reenvia só eles (agent.start é idempotente), a espera e o segundo plano.
+        for (const s of resumeSubs(liveSubs)) void emit($, 'agent.start', s.payload, s.parentAgentId)
+        for (const id of subsEmEspera) void emit($, 'agent.wait', { agentId: id, motivo: 'segundo-plano' })
+        armarReconciliacao($)
+        if (bgLider > 0) void emit($, 'session.background', { n: bgLider })
       }
       for (const ins of (r.json?.instructions ?? []) as { id: string; text: string; kind?: string }[]) {
         void emit($, 'instruction.submitted', { id: ins.id, text: ins.text.slice(0, 200) })
@@ -1300,6 +1392,7 @@ function startPolling($: EngineInterface): void {
         void Promise.resolve($.prompt.submit({ text: ins.text, asUser: true })).then(() => { forgetInstruction(instructionTexts, ins.text); if (handoffText) handoffs.accepted(handoffText) }).catch(() => { forgetInstruction(instructionTexts, ins.text) }) // sem rejeição solta (hipótese a confirmar na sessão real, #98: o host pode recusar texto começando com '/')
       }
     } catch {
+      pollFalhou = true // V1-77: o servidor pode ter caído; na volta reenvia os subs vivos
       // tenta de novo no próximo tick
     } finally {
       busy = false
@@ -1312,8 +1405,8 @@ function startPolling($: EngineInterface): void {
 async function openPoc($: EngineInterface): Promise<string> {
   const p = await ensureProject($)
   if (!(await ready($))) {
-    $.ui.toast('Servidor do escritório não iniciou')
-    return problem ? problemMessage(problem, currentPort) : `Não consegui iniciar o servidor do escritório (porta ${await getPort($)}).`
+    $.ui.toast(tr('Servidor do escritório não iniciou'))
+    return problem ? problemMessage(problem, currentPort) : tr('Não consegui iniciar o servidor do escritório (porta {porta}).', { porta: await getPort($) })
   }
   const token = await readToken($)
   const base = String($.plugin.root).replace(/\\/g, '/')
@@ -1329,36 +1422,37 @@ async function openPoc($: EngineInterface): Promise<string> {
     expireLauncher($, launcher) // #153: ver openOfficeLive
   }
   if (!ab.ok) {
-    $.ui.toast(TOAST_SEM_NAVEGADOR_DEMO)
-    return `Falha ao abrir a página POC (${ab.motivo}).`
+    $.ui.toast(toastSemNavegadorDemo())
+    return tr('Falha ao abrir a página POC ({motivo}).', { motivo: ab.motivo })
   }
-  return `Página POC de ${p.name} aberta no navegador.`
+  return tr('Página POC de {nome} aberta no navegador.', { nome: p.name })
 }
 
 // K5: /card N vincula esta sessão ao card #N do Kanban (o servidor grava o vínculo e o campo Agente no GitHub).
-const CARD_HELP = 'Uso: /card 15 vincula esta sessão ao card #15 do Kanban; /card 0 desvincula.'
+const cardHelp = (): string => tr('Uso: /card 15 vincula esta sessão ao card #15 do Kanban; /card 0 desvincula.')
 async function cardCommand($: EngineInterface, args: string): Promise<{ text: string; context?: string[] }> {
   const a = parseCardArg(args)
-  if (a.kind === 'help') return { text: CARD_HELP }
-  if (a.kind === 'invalid') return { text: `Não entendi "${a.text}". ${CARD_HELP}` }
+  if (a.kind === 'help') return { text: cardHelp() }
+  if (a.kind === 'invalid') return { text: tr('Não entendi "{texto}". {ajuda}', { texto: a.text, ajuda: cardHelp() }) }
   try {
-    if (!(await ready($))) return { text: 'Servidor do escritório fora do ar; tente de novo em instantes.' }
+    if (!(await ready($))) return { text: tr('Servidor do escritório fora do ar; tente de novo em instantes.') }
     const p = await ensureProject($)
     const body = { project: p.key, sessionId: await sessionId($), by: 'command', ...(a.kind === 'link' ? { number: a.number } : { key: null }) }
     const r = await api($, 'POST', '/api/board/link', body)
     if (!r.ok) {
-      const msg = r.json && typeof r.json.error === 'string' ? r.json.error : `o servidor respondeu ${r.status}`
-      return { text: `Não consegui ${a.kind === 'link' ? 'vincular' : 'desvincular'}: ${msg}` }
+      const msg = erroDoServidor(r.json, r.status) // V1-75 (#293): em inglês traduz por errorCode; em português é o texto como veio
+      return { text: a.kind === 'link' ? tr('Não consegui vincular: {erro}', { erro: msg }) : tr('Não consegui desvincular: {erro}', { erro: msg }) }
     }
-    if (a.kind === 'unlink') return { text: 'Sessão desvinculada do card do Kanban.', context: ['Esta sessão não está mais vinculada a um card do Kanban.'] }
+    if (a.kind === 'unlink') return { text: tr('Sessão desvinculada do card do Kanban.'), context: [tr('Esta sessão não está mais vinculada a um card do Kanban.')] }
     const n = r.json && r.json.number != null ? r.json.number : a.number
-    const title = r.json && typeof r.json.title === 'string' ? r.json.title : ''
+    // título que o servidor inventou ('(sem título)' + titleCode): em inglês vira '(untitled)'; em português é o mesmo texto de sempre
+    const title = r.json && typeof r.json.title === 'string' ? (r.json.titleCode === 'kanban.sem-titulo' ? tr('(sem título)') : r.json.title) : ''
     return {
-      text: `Sessão vinculada ao card #${n}${title ? ` — ${title}` : ''}.`,
-      context: [`Esta sessão está vinculada ao card #${n}${title ? ` (${title})` : ''} do Kanban do projeto.`],
+      text: title ? tr('Sessão vinculada ao card #{n} — {titulo}.', { n, titulo: title }) : tr('Sessão vinculada ao card #{n}.', { n }),
+      context: [title ? tr('Esta sessão está vinculada ao card #{n} ({titulo}) do Kanban do projeto.', { n, titulo: title }) : tr('Esta sessão está vinculada ao card #{n} do Kanban do projeto.', { n })],
     }
   } catch {
-    return { text: 'Servidor do escritório fora do ar; tente de novo em instantes.' }
+    return { text: tr('Servidor do escritório fora do ar; tente de novo em instantes.') }
   }
 }
 
@@ -1478,7 +1572,8 @@ async function kaTick($: EngineInterface, gen: number): Promise<void> {
     }
     if (dec.acao === 'parar') return
     const n = ++kaRenovacoes
-    const r = await withDeadline($, Promise.resolve($.model.fork({ prompt: KEEPALIVE_PROMPT })), KEEPALIVE_FORK_PRAZO_MS) // sem `effort`: outro nível poderia reescrever o cache
+    await resolverIdioma($) // o prompt do fork sai no idioma do plugin
+    const r = await withDeadline($, Promise.resolve($.model.fork({ prompt: keepalivePrompt() })), KEEPALIVE_FORK_PRAZO_MS) // sem `effort`: outro nível poderia reescrever o cache
     const mudou = gen !== kaGen // houve request real da main durante o fork: ele já rearmou o timer
     let semFork = false
     let falha: string | null = null
@@ -1490,7 +1585,7 @@ async function kaTick($: EngineInterface, gen: number): Promise<void> {
       semFork = true
     } else {
       const f = resumirFork(r.value)
-      if (f.isAnswered === false || (f.isAnswered === null && f.reason)) falha = f.reason || 'sem resposta'
+      if (f.isAnswered === false || (f.isAnswered === null && f.reason)) falha = f.reason || tr('sem resposta@@motivo da renovação do cache')
       else lidos = f.cacheRead
     }
     if (semFork) {
@@ -1567,7 +1662,8 @@ async function rodarSonda($: EngineInterface, opts: { fork: boolean }): Promise<
   }))
   if (opts.fork) {
     out.push(await sondaItem($, 'model-fork', 'model.fork (sem effort)', async () => {
-      const r = await $.model.fork({ prompt: 'Responda só OK, sem pensar e sem ferramentas.' })
+      await resolverIdioma($)
+      const r = await $.model.fork({ prompt: keepalivePrompt() })
       if (sondaNegada(r)) return { status: 'negado', detalhe: 'recusado pelo host' }
       const f = resumirFork(r)
       return { detalhe: `isAnswered=${f.isAnswered}, reason=${f.reason || '-'}, cache_read=${f.cacheRead}, cache_creation=${f.cacheCreation}, output=${f.saida}` }
@@ -1581,11 +1677,6 @@ async function rodarSonda($: EngineInterface, opts: { fork: boolean }): Promise<
 // falha ("TypeError dialing ... InvalidHTTPResponse"), então nunca apareciam. Entram pelo hook `tool.list` (entrada com
 // `mcp: false`, nome simples); a chamada chega ao `on('tool.call')` abaixo, que responde com handlePerguntar/handleDecisao.
 // Cada ferramenta é montada à parte (erro numa não derruba a outra nem o pool) e nome já existente no pool não duplica.
-const TOOLS_SPEC = [
-  // #41: entram no pool de todos os agentes (inclusive sub-agentes em segundo plano); fora do ToolSearch.
-  { name: PERGUNTAR_NAME, description: PERGUNTAR_DESCRICAO, inputSchema: PERGUNTAR_SCHEMA, isDeferred: false },
-  { name: PEDIR_NAME, description: PEDIR_DESCRICAO, inputSchema: PEDIR_SCHEMA, isDeferred: false },
-]
 // Registro de depuração (sem token): `$.ui.log` no log de debug do Claude Code (`claude --debug`, arquivo em ~/.claude/debug/).
 function logDebug($: EngineInterface, msg: string): void {
   try {
@@ -1598,25 +1689,30 @@ function logDebug($: EngineInterface, msg: string): void {
 // escritório com o evento `plugin.aviso` (sem token). Nunca lança.
 async function conferirFerramentas($: EngineInterface): Promise<void> {
   try {
+    await resolverIdioma($)
     const pool = (await $.tool.list()) as unknown
-    const faltam = ferramentasFaltando(pool, TOOLS_SPEC)
-    if (faltam && !faltam.length) logDebug($, `escritorio: ferramentas no pool: ${TOOLS_SPEC.map(x => x.name).join(', ')}`)
+    const spec = toolsSpec()
+    const faltam = ferramentasFaltando(pool, spec)
+    if (faltam && !faltam.length) logDebug($, `escritorio: ferramentas no pool: ${spec.map(x => x.name).join(', ')}`)
     if (!faltam || !faltam.length) return
-    const msg = `Ferramentas do escritório indisponíveis nesta sessão: ${faltam.join(', ')} (hook tool.list; card #255).`
+    const msg = tr('Ferramentas do escritório indisponíveis nesta sessão: {faltam} (hook tool.list; card #255).', { faltam: faltam.join(', ') })
     logDebug($, `escritorio: ${msg}`)
     void emit($, 'plugin.aviso', { codigo: 'ferramentas-indisponiveis', mensagem: msg, faltam })
   } catch (err) {
     logDebug($, `escritorio: não consegui conferir as ferramentas: ${errText(err)}`)
   }
 }
-const COMMANDS_SPEC = [
-  { name: 'escritorio', description: 'Abre o Escritório de Agentes 3D deste projeto e torna esta sessão o Gerente de Projeto (/escritorio lt: abre sem ser GP; /escritorio gp: volta a ser GP; /escritorio po: abre e marca esta sessão como PO; /escritorio link: só mostra um endereço de uso único para abrir à mão, útil no WSL ou sem navegador)' },
+// V1-74 (#292): função (o idioma só é conhecido em tempo de execução). `/office` é apelido do `/escritorio`; as descrições em português
+// são as de sempre. Os argumentos extras (pm, tl, none, unlink) valem em qualquer idioma e ficam no README.
+const comandosSpec = (): { name: string; description: string; dev?: true; aliases?: readonly string[] }[] => [
+  { name: 'escritorio', aliases: ['office'], description: tr('Abre o Escritório de Agentes 3D deste projeto e torna esta sessão o Gerente de Projeto (/escritorio lt: abre sem ser GP; /escritorio gp: volta a ser GP; /escritorio po: abre e marca esta sessão como PO; /escritorio link: só mostra um endereço de uso único para abrir à mão, útil no WSL ou sem navegador)') },
   // #160: a página POC é ferramenta de desenvolvimento; só aparece com ESCRITORIO_DEV=1.
-  { name: 'escritorio-poc', description: 'Abre a página POC do canal de volta (eventos, perguntas, instruções)', dev: true },
-  { name: 'escritorio-sonda', description: 'Sonda das APIs do engine (contagens e status, sem conteúdo); --fork também testa model.fork e gasta tokens', dev: true },
-  { name: 'card', description: 'Vincula esta sessão a um card do Kanban: /card 15 (ou /card 0 para desvincular)' },
+  { name: 'escritorio-poc', description: tr('Abre a página POC do canal de volta (eventos, perguntas, instruções)'), dev: true },
+  { name: 'escritorio-sonda', description: tr('Sonda das APIs do engine (contagens e status, sem conteúdo); --fork também testa model.fork e gasta tokens'), dev: true },
+  { name: 'card', description: tr('Vincula esta sessão a um card do Kanban: /card 15 (ou /card 0 para desvincular)') },
 ]
 async function registerSurface($: EngineInterface): Promise<void> {
+  await resolverIdioma($) // as descrições dos comandos já saem no idioma certo
   const falha = (o: string, err: unknown) => {
     try {
       $.ui.log(`escritorio: não registrei ${o}: ${errText(err)}`, { to: 'debug' })
@@ -1625,12 +1721,22 @@ async function registerSurface($: EngineInterface): Promise<void> {
     }
   }
   const dev = await devAtivo($)
-  for (const { dev: soDev, ...c } of COMMANDS_SPEC) {
+  for (const { dev: soDev, ...c } of comandosSpec()) {
     if (soDev && !dev) continue
     try {
       await $.command.register(c)
     } catch (err) {
-      falha(`o comando /${c.name}`, err)
+      // O erro de um apelido já usado (o usuário tem o próprio /office) recusa o registro INTEIRO: registra de novo sem apelidos, para o /escritorio nunca se perder.
+      if (!c.aliases) {
+        falha(`o comando /${c.name}`, err)
+        continue
+      }
+      falha(`o apelido /${c.aliases.join(', /')} de /${c.name}`, err)
+      try {
+        await $.command.register({ name: c.name, description: c.description })
+      } catch (err2) {
+        falha(`o comando /${c.name}`, err2)
+      }
     }
   }
 }
@@ -1671,7 +1777,8 @@ export const register: Register = on => {
     const r = await next(e)
     try {
       if (!r || !Array.isArray(r.value)) return r
-      const lista = adicionarFerramentas(r.value, TOOLS_SPEC, (nome, err) => logDebug($, `escritorio: não montei a ferramenta ${nome}: ${errText(err)}`))
+      await resolverIdioma($) // as descrições saem no idioma do plugin
+      const lista = adicionarFerramentas(r.value, toolsSpec(), (nome, err) => logDebug($, `escritorio: não montei a ferramenta ${nome}: ${errText(err)}`))
       return lista === r.value ? r : { ...r, value: [...lista] }
     } catch {
       return r
@@ -1681,7 +1788,8 @@ export const register: Register = on => {
   // V1-30 (#206): só observa (repassa next(e); trigger ausente conta como manual, como no engine de teste); guarda se a compactação manual/do plugin do líder foi vetada, porque o command.run resolve `{}` mesmo assim.
   on('session.compact', async ($, e, next) => {
     const res = await next(e)
-    if (!e.agentId && (e.trigger === undefined || e.trigger === 'manual' || e.trigger === 'plugin')) compactSeen = { skip: typeof res?.skip === 'string' ? res.skip || 'sem motivo' : res?.skip ? 'sem motivo' : null }
+    await resolverIdioma($) // o motivo do veto aparece no erro do /compact (compactVeto)
+    if (!e.agentId && (e.trigger === undefined || e.trigger === 'manual' || e.trigger === 'plugin')) compactSeen = { skip: typeof res?.skip === 'string' ? res.skip || tr('sem motivo') : res?.skip ? tr('sem motivo') : null }
     return res
   })
 
@@ -1698,6 +1806,7 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'escritorio' }, async ($, e) => {
+    await resolverIdioma($) // o hot reload pode chegar aqui antes do session.start
     return abrirEPromover($, e.args)
   })
 
@@ -1705,9 +1814,10 @@ export const register: Register = on => {
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
     if (!souGerente) return r
-    const tr = (e as { traits?: readonly string[] }).traits ?? []
-    if (tr.includes('teammate') || tr.includes('analysis')) return r // só a sessão principal recebe o manual
+    const traits = (e as { traits?: readonly string[] }).traits ?? []
+    if (traits.includes('teammate') || traits.includes('analysis')) return r // só a sessão principal recebe o manual
     try {
+      await resolverIdioma($) // o manual sai no idioma do plugin (só o GP lê; sem custo nas outras sessões)
       const p = await read($, project)
       return { ...r, sections: [...r.sections, { id: GP_SECTION_ID, text: manualGerente(p ? p.name : '', sidCache), scope: 'session' as const }] }
     } catch {
@@ -1715,10 +1825,14 @@ export const register: Register = on => {
     }
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'card' }, async ($, e) => cardCommand($, e.args))
+  on('command.run', { command: 'card' }, async ($, e) => {
+    await resolverIdioma($)
+    return cardCommand($, e.args)
+  })
 
   on('command.run', { command: 'escritorio-poc' }, async ($, e, next) => {
     if (!(await devAtivo($))) return next(e)
+    await resolverIdioma($)
     return { text: await openPoc($) }
   })
 
@@ -1729,6 +1843,7 @@ export const register: Register = on => {
 
   // Toda chamada de ferramenta: início/fim para o escritório. AskUserQuestion corre contra o navegador.
   on('tool.call', async ($, e, next) => {
+    await resolverIdioma($) // avisos, cartões e o texto das ferramentas de pergunta saem no idioma certo mesmo antes do session.start
     const a = e as unknown as Record<string, unknown>
     const tool = e.tool as string
     const agentId = (a.agentId as string | undefined) || undefined
@@ -1763,6 +1878,18 @@ export const register: Register = on => {
       throw err
     } finally {
       settleCall(callReg, pend) // decidida (negada, ou já rodou) ou erro: o cartão de permissão casado fecha
+    }
+    // V1-77 (#299): dono da tarefa em segundo plano e relatório entregue (SubagentHandback com sucesso); só leitura, nunca atrasa nem derruba a ferramenta
+    try {
+      const tid = idDaTarefaEmSegundoPlano(out)
+      if (tid) lembrarDonoDaTarefa(donosTarefa, tid, agentId ?? '')
+      if (agentId && tool === HANDBACK_TOOL && handbackEntregue(out)) {
+        subsEntregues.add(agentId)
+        if (subsEntregues.size > 200) subsEntregues.delete(subsEntregues.values().next().value as string)
+        if (subsEmEspera.has(agentId)) endAgent($, agentId, true) // o agent.report chegou ~0,1 s antes do retorno do Handback e o pôs em espera: sai agora (endedAgents impede que um fimDeSub pendente o recoloque)
+      }
+    } catch {
+      // informativo
     }
     const ok = !!out && out.deny === undefined && out.isError !== true
     let file: FileChange | null = null
@@ -1800,7 +1927,10 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   // Permissão: só quando o diálogo nativo realmente seria mostrado (#10).
-  on('classic.PermissionRequest', ($, e, next) => handlePermission($, e, next)).catch(($, e, next) => next(e))
+  on('classic.PermissionRequest', async ($, e, next) => {
+    await resolverIdioma($)
+    return handlePermission($, e, next)
+  }).catch(($, e, next) => next(e))
 
   on('prompt.submit', async ($, e, next) => {
     let model = ''
@@ -1838,6 +1968,7 @@ export const register: Register = on => {
 
   // Fim de turno da sessão principal (native): o líder volta ao lounge. Num sub-agente é o fim dele.
   on('turn.complete', async ($, e, next) => {
+    await resolverIdioma($) // publishWaiting (cabeçalho "Próximo passo") pode rodar antes do session.start após um hot reload
     const agentId = (e as { agentId?: string }).agentId
     endTurnFor(callReg, agentId ?? '') // V1-55 (#254): permissão ainda aberta deste agente fecha como "decidida no Claude"
     let handoffAnswered = false
@@ -1853,20 +1984,13 @@ export const register: Register = on => {
       const h = handoffs.onTurnComplete(e as { answer?: unknown; isAborted?: boolean })
       if (h) { handoffAnswered = true; void emit($, 'handoff.result', { ...h }) }
     } else {
-      // V1-53 (#247): sub que só encerrou o turno preso a tarefa em segundo plano (`waiting`) não sai do escritório: o relatório (agent.report) é o fim.
-      const lista = await listaDeAgentes($)
+      // V1-53 (#247) e V1-77 (#299): sub que só encerrou o turno preso a tarefa em segundo plano não sai do escritório (regra única em `fimDeSub`).
       const abortado = e.reason === 'aborted' || e.isAborted === true // V1-58 (#258): sub parado pelo usuário/engine
-      const fim = abortado ? 'encerrado' : fimDoSub(lista ? linhaDoAgente(lista, agentId) : null, bgReserva.get(agentId) ?? 0)
-      if (fim === 'esperando' && !endedAgents.has(agentId)) {
-        subsEmEspera.add(agentId)
-        void emit($, 'agent.wait', { agentId, motivo: 'segundo-plano' })
-        armarReconciliacao($)
-      } else {
-        endAgent($, agentId, e.reason === 'answer' && !abortado, abortado)
-      }
+      await fimDeSub($, agentId, { origem: 'turno', parado: abortado, falhou: false, ok: e.reason === 'answer' && !abortado })
     }
     if (agentId) return next(e)
-    reconciliarSubs($, (subsEmEspera.size || liveSubs.size) ? await listaDeAgentes($) : undefined) // V1-53: fim de turno do líder reconcilia os subs vivos (V1-58)
+    const desdeLider = geracaoAtividade
+    reconciliarSubs($, (subsEmEspera.size || liveSubs.size) ? await listaDeAgentes($) : undefined, desdeLider) // V1-53: fim de turno do líder reconcilia os subs vivos (V1-58)
     void kaRequest($, true) // V1-37: sem turn.step visto, o fim do turno é a melhor hora-base
     // V1-18: fim de turno da sessão principal com pergunta no último parágrafo = esperando o usuário (sem duplicar com wrap_up/ferramentas de pergunta).
     const skip = handoffAnswered || turnWaitingPublished || ASK_TOOLS.includes(lastMainTool) // o handoff é resposta ao escritório, nunca pergunta ao usuário
@@ -1890,6 +2014,8 @@ export const register: Register = on => {
     const agentId = (r as { agentId?: string }).agentId
     if (agentId && !(r as { deny?: string }).deny) {
       endedAgents.delete(agentId)
+      subsEntregues.delete(agentId) // V1-77 (#299): retomado pelo mesmo id: o relatório anterior não vale mais
+      subAgiu(agentId)
       const sub = clipPrompt(e.prompt, 16000)
       // H4 (#34): modelo pedido pelo líder (e.model), separado do efetivo (r.model); só vai se o host o informou.
       const modelRequested = typeof e.model === 'string' && e.model.trim() ? e.model.trim().slice(0, 80) : undefined
@@ -1917,7 +2043,9 @@ export const register: Register = on => {
     try {
       const x = e as unknown as { agent_id?: string; background_tasks?: unknown }
       if (x.agent_id) {
-        bgReserva.set(x.agent_id, Array.isArray(x.background_tasks) ? x.background_tasks.length : 0)
+        // V1-77 (#299): só as tarefas PRÓPRIAS (`background_tasks` é da sessão inteira: traz o próprio sub, os irmãos e os shells de todos)
+        const aid = x.agent_id
+        bgReserva.set(aid, reservaPropria(x.background_tasks, aid, id => donosTarefa.get(id), id => liveSubs.get(id)?.parentAgentId === aid))
         if (bgReserva.size > 100) bgReserva.delete(bgReserva.keys().next().value as string)
       }
     } catch {
@@ -1935,7 +2063,7 @@ export const register: Register = on => {
   on('classic.Stop', async ($, e, next) => {
     avisarEffort($, e)
     try {
-      const n = contarSegundoPlano((e as unknown as { background_tasks?: unknown }).background_tasks)
+      const n = contarSegundoPlano((e as unknown as { background_tasks?: unknown }).background_tasks, id => donosTarefa.get(id)) // V1-77: sem os shells de sub-agente
       if (n !== bgLider) {
         bgLider = n
         void emit($, 'session.background', { n })
@@ -1947,7 +2075,10 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('agent.report', async ($, e, next) => {
-    endAgent($, e.agentId, e.status === 'completed', e.status === 'stopped') // V1-58: parada = ok:false + motivo 'parado'
+    // V1-58: parada = ok:false + motivo 'parado'; V1-77 (#299): `completed` de um sub que só parou à espera não o encerra (mesma regra do turn.complete)
+    // (sem await: a leitura da lista não atrasa a entrega do relatório ao líder)
+    void fimDeSub($, e.agentId, { origem: 'relatorio', parado: e.status === 'stopped', falhou: e.status !== 'completed' && e.status !== 'stopped', ok: e.status === 'completed' })
+      .catch(() => endAgent($, e.agentId, e.status === 'completed', e.status === 'stopped'))
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -1955,9 +2086,10 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     const id = (e as any).requestId
     if (!ehPainelAsk(id)) return next(e)
+    await resolverIdioma($)
     const { Box, Button, Input, Text } = $.ui.resolve(e)
     const st = (await read($, paineisAsk))[id]
-    if (!st) return <Text dimColor>Esta pergunta já foi respondida ou expirou. Feche o painel (Esc).</Text>
+    if (!st) return <Text dimColor>{tr('Esta pergunta já foi respondida ou expirou. Feche o painel (Esc).')}</Text>
     const responder = (v: string) => {
       const t = v.trim()
       if (!t) return
@@ -1973,23 +2105,24 @@ export const register: Register = on => {
         {st.contexto ? <Text dimColor>{st.contexto}</Text> : null}
         {st.opcoes.map((o, i) => (
           <Box key={`o${i}`} flexDirection="column">
-            <Button key={`opt-${i}`} label={`${i + 1}. ${o.rotulo}${o.recomendada ? ' (recomendada)' : ''}`} hotkey={i < 9 ? String(i + 1) : undefined} onPress={() => responder(o.rotulo)} />
+            <Button key={`opt-${i}`} label={`${i + 1}. ${o.rotulo}${o.recomendada ? ` (${tr('recomendada')})` : ''}`} hotkey={i < 9 ? String(i + 1) : undefined} onPress={() => responder(o.rotulo)} />
             {o.descricao ? <Text dimColor>   {o.descricao}</Text> : null}
           </Box>
         ))}
-        <Input key="outra" label="Outra resposta: " placeholder="digite e tecle Enter" onSubmit={responder} />
-        <Text dimColor>Também dá para responder pelo escritório. Esc fecha sem responder.</Text>
+        <Input key="outra" label={tr('Outra resposta: ')} placeholder={tr('digite e tecle Enter')} onSubmit={responder} />
+        <Text dimColor>{tr('Também dá para responder pelo escritório. Esc fecha sem responder.')}</Text>
       </Box>
     )
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    await resolverIdioma($)
     const p = await read($, project)
     const { Box, Button, Text } = $.ui.resolve(e)
     return (
       <Box>
-        <Button key="open-office" label="🏢 Abrir escritório" onPress={() => void abrirEPromover($, '').catch(() => {})} />
+        <Button key="open-office" label={tr('🏢 Abrir escritório')} onPress={() => void abrirEPromover($, '').catch(() => {})} />
         <Text dimColor> {p ? p.name : ''}</Text>
       </Box>
     )

@@ -6,7 +6,8 @@ import path from 'node:path'
 import http from 'node:http'
 import https from 'node:https'
 import { spawn } from 'node:child_process'
-import { cmdQuote, childEnv, resolveClaude, buildKill, runFile } from './launch.mjs'
+import { cmdQuote, childEnv, resolveClaude, buildKill, runFile, LaunchError } from './launch.mjs'
+import { Msg, msg, bruto, campos, detalhe } from './mensagens.mjs'
 
 export const URL_PADRAO = 'https://raw.githubusercontent.com/victorciurlini/escritorio-agentes-marketplace/main/plugin/.claude-plugin/plugin.json'
 export const ACOES = ['marketplace', 'dev']
@@ -14,8 +15,14 @@ export const CACHE_MS = 60 * 60 * 1000
 const MKT_RE = /^[A-Za-z0-9._-]+$/
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z.-]+)?$/
 
+// V1-73 (#291): `message` é uma mensagem do catálogo (server/mensagens.mjs); `.message` guarda o texto em português e `.msg` a mensagem inteira.
 export class AtualizarErro extends Error {
-  constructor(message, code = 400) { super(message); this.code = code }
+  constructor(message, code = 400) { const m = message instanceof Msg ? message : bruto(message); super(m.texto); this.msg = m; this.code = code }
+}
+
+// Falha da checagem/execução com mensagem do catálogo (o texto em português continua em `.message`).
+class ErroMsg extends Error {
+  constructor(m) { super(m.texto); this.msg = m }
 }
 
 export const semverValido = (v) => typeof v === 'string' && SEMVER_RE.test(v)
@@ -60,28 +67,28 @@ const loopback = (h) => h === '127.0.0.1' || h === 'localhost' || h === '[::1]' 
 function baixarJson(urlStr, prazoMs) {
   return new Promise((resolve, reject) => {
     let u
-    try { u = new URL(urlStr) } catch { return reject(new Error('URL da fonte inválida')) }
-    if (!(u.protocol === 'https:' || (u.protocol === 'http:' && loopback(u.hostname)))) return reject(new Error('a fonte precisa usar HTTPS'))
+    try { u = new URL(urlStr) } catch { return reject(new ErroMsg(msg('versao.url-invalida'))) }
+    if (!(u.protocol === 'https:' || (u.protocol === 'http:' && loopback(u.hostname)))) return reject(new ErroMsg(msg('versao.fonte-https')))
     const mod = u.protocol === 'https:' ? https : http
     let fim = false
     const fin = (fn, v) => { if (!fim) { fim = true; clearTimeout(t); fn(v) } }
     const req = mod.get(u, { headers: { 'user-agent': 'escritorio-agentes', accept: 'application/json' } }, (res) => {
-      if (res.statusCode !== 200) { res.resume(); return fin(reject, new Error('a fonte respondeu HTTP ' + res.statusCode)) }
+      if (res.statusCode !== 200) { res.resume(); return fin(reject, new ErroMsg(msg('versao.fonte-http', { status: res.statusCode }))) }
       const cc = []; let n = 0
-      res.on('data', (d) => { n += d.length; if (n > 65536) { req.destroy(); fin(reject, new Error('resposta grande demais')) } else cc.push(d) })
-      res.on('end', () => { try { fin(resolve, JSON.parse(Buffer.concat(cc).toString('utf8'))) } catch { fin(reject, new Error('a fonte não devolveu um JSON válido')) } })
+      res.on('data', (d) => { n += d.length; if (n > 65536) { req.destroy(); fin(reject, new ErroMsg(msg('versao.fonte-grande'))) } else cc.push(d) })
+      res.on('end', () => { try { fin(resolve, JSON.parse(Buffer.concat(cc).toString('utf8'))) } catch { fin(reject, new ErroMsg(msg('versao.fonte-json'))) } })
       res.on('error', (e) => fin(reject, e))
     })
-    const t = setTimeout(() => { req.destroy(); fin(reject, new Error('a fonte não respondeu a tempo')) }, prazoMs)
-    req.on('error', () => fin(reject, new Error('sem conexão com a fonte')))
+    const t = setTimeout(() => { req.destroy(); fin(reject, new ErroMsg(msg('versao.fonte-prazo'))) }, prazoMs)
+    req.on('error', () => fin(reject, new ErroMsg(msg('versao.fonte-sem-conexao'))))
   })
 }
 
 async function lerRecente(fonte, env, prazoMs) {
   if (fonte === 'dev') {
     const r = repoDev(env)
-    if (!r) throw new Error('fonte dev não configurada (ESCRITORIO_REPO_DEV)')
-    try { return JSON.parse(fs.readFileSync(path.join(r, 'plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version } catch { throw new Error('não consegui ler o plugin.json do repositório dev') }
+    if (!r) throw new ErroMsg(msg('versao.fonte-dev-nao-configurada'))
+    try { return JSON.parse(fs.readFileSync(path.join(r, 'plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version } catch { throw new ErroMsg(msg('versao.plugin-json-ilegivel')) }
   }
   const j = await baixarJson(String(env.ESCRITORIO_VERSAO_URL || '').trim() || URL_PADRAO, prazoMs)
   return j && j.version
@@ -96,13 +103,13 @@ export function criarChecagem({ env = process.env, agora = () => Date.now() } = 
     if (!forcar && cache && cache.fonte === fonte && cache.origem === origem && cache.atual === atual && agora() - cache.t < CACHE_MS) return cache.r
     const base = { atual, recente: null, haNova: false, fonte, verificadoEm: new Date(agora()).toISOString() }
     let r
-    if (fonte === 'nenhuma') r = { ...base, erro: 'Verificação desligada para este canal.' }
+    if (fonte === 'nenhuma') r = { ...base, ...campos('erro', msg('versao.desligada')) }
     else {
       try {
         const v = await lerRecente(fonte, env, Number(env.ESCRITORIO_VERSAO_PRAZO_MS) || 8000)
-        if (!semverValido(v)) throw new Error('a fonte não traz uma versão válida')
+        if (!semverValido(v)) throw new ErroMsg(msg('versao.versao-invalida'))
         r = { ...base, recente: v, haNova: semverValido(atual) && compararSemver(v, atual) > 0 }
-      } catch (e) { r = { ...base, erro: String(e && e.message || 'falha ao verificar') } }
+      } catch (e) { r = { ...base, ...campos('erro', e instanceof ErroMsg ? e.msg : e && e.message ? detalhe(String(e.message)) : msg('versao.falha-verificar')) } }
     }
     cache = { t: agora(), fonte, origem, atual, r }
     return r
@@ -111,26 +118,26 @@ export function criarChecagem({ env = process.env, agora = () => Date.now() } = 
 
 // Plano fixo de cada ação: lista de { file, args, verbatim?, desc }. Lança AtualizarErro (400/409/503).
 export function planejar(acao, { canal, marketplace, pastaPlugin, env = process.env, platform = process.platform }) {
-  if (typeof acao !== 'string' || !ACOES.includes(acao)) throw new AtualizarErro('ação desconhecida; use: ' + ACOES.join(' ou '), 400)
+  if (typeof acao !== 'string' || !ACOES.includes(acao)) throw new AtualizarErro(msg('versao.acao-desconhecida', { a: ACOES[0], b: ACOES[1] }), 400)
   if (acao === 'marketplace') {
-    if (canal !== 'marketplace') throw new AtualizarErro('a ação "marketplace" só vale quando o plugin vem do marketplace (canal atual: ' + canal + ')', 409)
-    if (typeof marketplace !== 'string' || !MKT_RE.test(marketplace)) throw new AtualizarErro('marketplace desconhecido ou inválido', 409)
+    if (canal !== 'marketplace') throw new AtualizarErro(msg('versao.marketplace-so-canal', { canal }), 409)
+    if (typeof marketplace !== 'string' || !MKT_RE.test(marketplace)) throw new AtualizarErro(msg('versao.marketplace-invalido'), 409)
     const bin = resolveClaude(env)
-    if (!bin) throw new AtualizarErro('claude não encontrado no PATH (ajuste o PATH)', 503)
+    if (!bin) throw new AtualizarErro(msg('versao.claude-ausente'), 503)
     const alvo = 'escritorio-agentes@' + marketplace
     const passos = [['plugin', 'marketplace', 'update', marketplace], ['plugin', 'update', alvo]]
     return passos.map((args) => {
       const desc = 'claude ' + args.join(' ')
       if (platform === 'win32' && /\.(cmd|bat)$/i.test(bin)) {
-        let q; try { q = cmdQuote(bin, 'caminho do claude') } catch (e) { throw new AtualizarErro(e.message, 503) }
+        let q; try { q = cmdQuote(bin, 'caminho do claude') } catch (e) { throw new AtualizarErro(e instanceof LaunchError ? e.msg : bruto(e.message), 503) }
         return { file: 'cmd.exe', args: ['/d', '/v:off', '/s', '/c', '"' + q + ' ' + args.join(' ') + '"'], verbatim: true, desc }
       }
       return { file: bin, args, desc }
     })
   }
-  if (canal !== 'dev') throw new AtualizarErro('a ação "dev" só vale quando o plugin vem de uma cópia de desenvolvimento (canal atual: ' + canal + ')', 409)
+  if (canal !== 'dev') throw new AtualizarErro(msg('versao.dev-so-canal', { canal }), 409)
   const repo = repoDev(env)
-  if (!repo) throw new AtualizarErro('a ação "dev" exige ESCRITORIO_REPO_DEV apontando para o repositório', 409)
+  if (!repo) throw new AtualizarErro(msg('versao.dev-exige-repo'), 409)
   return [{ file: process.execPath, args: [path.join(repo, 'tools', 'sync-plugin.mjs')], cwd: repo, extraEnv: { ESCRITORIO_PLUGIN_DIR: pastaPlugin }, desc: 'node tools/sync-plugin.mjs' }]
 }
 
@@ -153,13 +160,13 @@ function rodarUm(p, prazoMs, env) {
     const fin = (v) => { if (!fim) { fim = true; clearTimeout(t); resolve(v) } }
     try {
       child = spawn(p.file, p.args, { cwd: p.cwd, env: { ...childEnv(env), ...(p.extraEnv || {}) }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], shell: false, windowsVerbatimArguments: !!p.verbatim, detached: process.platform !== 'win32' })
-    } catch (e) { return resolve({ code: -1, saida: '', erro: 'não consegui executar: ' + e.message }) }
+    } catch (e) { return resolve({ code: -1, saida: '', erroMsg: msg('versao.nao-executou', { detalhe: e.message }) }) }
     // No prazo: mata a árvore e só então resolve (o 409 só some quando nada mais roda). 'close' ou 3 s após o fim do kill.
-    const t = setTimeout(async () => { estourou = true; await matarArvore(child); setTimeout(() => fin({ code: -1, saida: out, erro: 'prazo esgotado' }), 3000).unref?.() }, prazoMs)
+    const t = setTimeout(async () => { estourou = true; await matarArvore(child); setTimeout(() => fin({ code: -1, saida: out, prazo: true }), 3000).unref?.() }, prazoMs)
     const add = (d) => { if (out.length < 16384) out += d }
     child.stdout.on('data', add); child.stderr.on('data', add)
-    child.once('error', (e) => fin({ code: -1, saida: out, erro: 'não consegui executar: ' + e.message }))
-    child.once('close', (code) => fin(estourou ? { code: -1, saida: out, erro: 'prazo esgotado' } : { code: code === null ? -1 : code, saida: out }))
+    child.once('error', (e) => fin({ code: -1, saida: out, erroMsg: msg('versao.nao-executou', { detalhe: e.message }) }))
+    child.once('close', (code) => fin(estourou ? { code: -1, saida: out, prazo: true } : { code: code === null ? -1 : code, saida: out }))
   })
 }
 
@@ -169,9 +176,14 @@ export async function executar(plano, { env = process.env } = {}) {
   for (const p of plano) {
     const r = await rodarUm(p, prazo, env)
     saida += (saida ? '\n' : '') + '$ ' + p.desc + '\n' + limpar(r.saida)
-    if (r.code !== 0) return { ok: false, saida: cauda(saida), erro: r.erro === 'prazo esgotado' ? 'O comando passou do prazo e foi interrompido (' + p.desc + ').' : r.erro || 'O comando falhou com código ' + r.code + ' (' + p.desc + ').' }
+    if (r.code !== 0) {
+      const m = r.prazo ? msg('versao.comando-prazo', { comando: p.desc }) : r.erroMsg || msg('versao.comando-falhou', { codigo: r.code, comando: p.desc })
+      return { ok: false, saida: cauda(saida), erro: m.texto, erroMsg: m }
+    }
   }
   return { ok: true, saida: cauda(saida) }
 }
 
-export const PROXIMOS_PASSOS = ['Reinicie o servidor do escritório.', 'Rode /reload-plugins no Claude Code ou abra uma sessão nova.']
+// V1-73 (#291): a lista de mensagens (com código) vai na resposta; PROXIMOS_PASSOS segue sendo os textos em português.
+export const PROXIMOS_PASSOS_MSG = [msg('versao.passo-reiniciar'), msg('versao.passo-reload')]
+export const PROXIMOS_PASSOS = PROXIMOS_PASSOS_MSG.map((m) => m.texto)

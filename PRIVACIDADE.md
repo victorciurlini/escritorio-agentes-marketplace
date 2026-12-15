@@ -1,3 +1,5 @@
+[English](PRIVACY.md) | [Português (Brasil)](PRIVACIDADE.md)
+
 # Privacidade
 
 O Escritório de Agentes roda na sua máquina. Este documento diz o que ele grava, o que guarda só na memória e o que sai do computador. Tudo foi conferido no código desta versão.

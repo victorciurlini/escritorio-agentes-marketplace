@@ -8,7 +8,9 @@ import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createGithubSync, isSpareCwd } from './github-sync.mjs'
-import { criarChecagem, planejar, executar, AtualizarErro, PROXIMOS_PASSOS, ACOES } from './atualizar.mjs'
+import { criarChecagem, planejar, executar, AtualizarErro, PROXIMOS_PASSOS_MSG, ACOES } from './atualizar.mjs'
+import { msg, detalhe, expandir } from './mensagens.mjs'
+import { definirIdioma, resolverIdioma, termo } from './idioma.mjs'
 import { buildLaunch, resolveClaude, childEnv, EFFORTS_LANCADOR, envHasApiVars, LAUNCH_COOLDOWN_MS, LaunchError, buildKill, killTree, runFile } from './launch.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -55,6 +57,8 @@ const checarVersao = criarChecagem()
 let atualizando = false
 const HOST = '127.0.0.1'
 const DIR = process.env.ESCRITORIO_DIR || path.join(os.homedir(), '.escritorio-agentes')
+// V1-73 (#291): idioma do TERMINAL (console.*): ESCRITORIO_LANG > <pasta de dados>/idioma > sistema. O JSON da API é sempre em português, com código.
+definirIdioma(resolverIdioma({ env: process.env, dir: DIR }))
 // #159: porta configurável. Regra única (igual no plugin e em tools/sync-pos-merge.mjs):
 // 1) env ESCRITORIO_PORT, 2) arquivo <pasta de dados>/porta, 3) 37821. Válida = inteiro de 1024 a 65535.
 function resolverPorta() {
@@ -63,14 +67,14 @@ function resolverPorta() {
   if (env !== undefined && String(env).trim() !== '') {
     const n = valida(env)
     if (n !== null) return n
-    console.error(`aviso: ESCRITORIO_PORT inválida (${String(env).trim().slice(0, 20)}): use um inteiro de 1024 a 65535. Ignorada.`)
+    console.error(termo('term.porta-env-invalida', { valor: String(env).trim().slice(0, 20) }))
   }
   let arq = null
   try { arq = fs.readFileSync(path.join(DIR, 'porta'), 'utf8') } catch { /* sem arquivo: segue o padrão */ }
   if (arq !== null && arq.trim() !== '') {
     const n = valida(arq)
     if (n !== null) return n
-    console.error(`aviso: o arquivo ${path.join(DIR, 'porta')} não tem um inteiro de 1024 a 65535. Ignorado.`)
+    console.error(termo('term.porta-arquivo-invalida', { arquivo: path.join(DIR, 'porta') }))
   }
   return 37821
 }
@@ -256,7 +260,7 @@ function saveRoles() {
     const tmp = `${ROLES_FILE}.${process.pid}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(roles), null, 2) + '\n', { mode: 0o600 })
     fs.renameSync(tmp, ROLES_FILE) // gravação atômica
-  } catch (e) { console.error('roles.json não gravado:', e.message) }
+  } catch (e) { console.error(termo('term.roles-nao-gravado', { detalhe: e.message })) }
 }
 // V1-47 (#224): sessões PO. Vários por projeto; persistem em session-roles.json (o roles.json segue só com o Gerente, formato antigo).
 const MAX_PO_SESSIONS = 200 // teto de entradas no total: ao passar, as mais antigas saem
@@ -279,7 +283,7 @@ function saveSessionRoles() {
     for (const [k, set] of poRoles) if (set.size) o[k] = [...set]
     fs.writeFileSync(tmp, JSON.stringify(o, null, 2) + '\n', { mode: 0o600 })
     fs.renameSync(tmp, SESSION_ROLES_FILE) // gravação atômica
-  } catch (e) { console.error('session-roles.json não gravado:', e.message) }
+  } catch (e) { console.error(termo('term.session-roles-nao-gravado', { detalhe: e.message })) }
 }
 loadRoles()
 loadSessionRoles()
@@ -421,7 +425,7 @@ function applyEvent(pr, ev) {
   const sub = !!ev.agentId // evento de sub-agente não mexe em modelo/ociosidade/contexto da sessão
   s.lastTs = ev.ts
   s.stale = false
-  if (ev.agentId) { const ag = s.agents.find((x) => x.agentId === ev.agentId); if (ag) { ag._ts = ev.ts; if (ev.type !== 'agent.wait') delete ag.esperando } } // V1-53: qualquer evento novo do sub o tira da espera
+  if (ev.agentId) { const ag = s.agents.find((x) => x.agentId === ev.agentId); if (ag) { ag._ts = ev.ts; if (ev.type !== 'agent.wait' && ev.type !== 'message') delete ag.esperando } } // V1-53: evento novo do sub o tira da espera; V1-77 (#299): `message` (só texto) não, o agent.report chega antes do fim da conversa
   if (!sub && typeof d.model === 'string' && d.model) s.model = clip(d.model, 80)
   const ctx = (o) => (o && numOrNull(o.used) !== null && numOrNull(o.max) !== null ? { used: o.used, max: o.max } : null)
   switch (ev.type) {
@@ -664,7 +668,7 @@ function launchProjects() {
 
 // ---------- helpers HTTP ----------
 function send(res, code, obj, extra = {}) {
-  const body = JSON.stringify(obj)
+  const body = JSON.stringify(expandir(obj)) // V1-73 (#291): mensagem do catálogo vira texto + <campo>Code + <campo>Params
   res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra })
   res.end(body)
 }
@@ -678,9 +682,9 @@ function readBody(req) {
       else chunks.push(c)
     })
     req.on('end', () => {
-      if (over) return reject(Object.assign(new Error('corpo grande demais'), { code: 413 }))
+      if (over) { const m = msg('geral.corpo-grande'); return reject(Object.assign(new Error(m.texto), { code: 413, msg: m })) }
       if (!chunks.length) return resolve({})
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { reject(Object.assign(new Error('JSON inválido'), { code: 400 })) }
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { const m = msg('geral.json-invalido'); reject(Object.assign(new Error(m.texto), { code: 400, msg: m })) }
     })
     req.on('error', reject)
   })
@@ -711,12 +715,12 @@ async function route(req, res) {
   const p = url.pathname
   const m = req.method
 
-  if (!hostOriginOk(req)) return send(res, 403, { error: 'host/origin recusado' })
+  if (!hostOriginOk(req)) return send(res, 403, { error: msg('geral.host-recusado') })
 
   if (m === 'GET' && p === '/api/health') return send(res, 200, { ok: true, name: 'escritorio-agentes', version: VERSION, port: PORT, launch: LAUNCH_CAP })
 
   if (m === 'GET' && p === '/poc') {
-    if (pocHtml === null) return send(res, 404, { error: 'não encontrado' })
+    if (pocHtml === null) return send(res, 404, { error: msg('geral.nao-encontrado') })
     // A página não contém segredo; o token chega pelo fragmento (#token=) e vai só em cabeçalho.
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'" })
     return res.end(pocHtml)
@@ -727,7 +731,7 @@ async function route(req, res) {
   if (m === 'GET' && p === '/office') {
     // Sem segredo: o token chega pelo fragmento (#token=) e a página o manda só em cabeçalho.
     const html = loadOffice()
-    if (html === null) return send(res, 404, { error: 'escritorio-agentes.html não encontrado (rode node build.mjs ou tools/sync-plugin.mjs)' })
+    if (html === null) return send(res, 404, { error: msg('geral.office-nao-encontrado') })
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'" })
     return res.end(html)
   }
@@ -737,15 +741,15 @@ async function route(req, res) {
     const v = /^[0-9a-f]{32}$/.test(t) ? usarTicket(t) : null
     if (!v) {
       res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
-      return res.end('<!doctype html><meta charset="utf-8"><title>Escritório</title><p>Este link já foi usado ou expirou. No Claude, rode /escritorio link para gerar outro.</p>')
+      return res.end(termo('term.pagina-link-usado'))
     }
     // O token vai só no Location (fragmento: nunca chega ao servidor nem a logs). Nada é registrado em log aqui.
     res.writeHead(302, { location: `/office?project=${encodeURIComponent(v.project)}#token=${TOKEN}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
     return res.end()
   }
 
-  if (!p.startsWith('/api/')) return send(res, 404, { error: 'não encontrado' })
-  if (!tokenOk(req)) return send(res, 401, { error: 'token ausente ou inválido' })
+  if (!p.startsWith('/api/')) return send(res, 404, { error: msg('geral.nao-encontrado') })
+  if (!tokenOk(req)) return send(res, 401, { error: msg('geral.token-invalido') })
 
   if (m === 'GET' && p === '/api/versao') {
     const registro = versaoRegistrada()
@@ -760,27 +764,27 @@ async function route(req, res) {
     const b = await readBody(req)
     let plano
     try { plano = planejar(b && b.acao, { canal: canalDe(HERE), marketplace: marketplaceDe(HERE), pastaPlugin: path.dirname(HERE) }) } catch (e) {
-      if (e instanceof AtualizarErro) return send(res, e.code, { error: e.message, acoes: ACOES })
+      if (e instanceof AtualizarErro) return send(res, e.code, { error: e.msg, acoes: ACOES })
       throw e
     }
-    if (atualizando) return send(res, 409, { error: 'já há uma atualização em andamento' })
+    if (atualizando) return send(res, 409, { error: msg('versao.em-andamento') })
     atualizando = true
     try {
       const r = await executar(plano)
-      return send(res, 200, r.ok ? { ok: true, acao: b.acao, saida: r.saida, proximosPassos: PROXIMOS_PASSOS } : { ok: false, acao: b.acao, error: r.erro, saida: r.saida })
+      return send(res, 200, r.ok ? { ok: true, acao: b.acao, saida: r.saida, proximosPassos: PROXIMOS_PASSOS_MSG } : { ok: false, acao: b.acao, error: r.erroMsg, saida: r.saida })
     } finally { atualizando = false }
   }
 
   // --- eventos sessão -> escritório ---
   if (m === 'POST' && p === '/api/abrir') {
     const b = await readBody(req)
-    if (!validKey(b.project)) return send(res, 400, { error: 'project inválido' })
+    if (!validKey(b.project)) return send(res, 400, { error: msg('geral.project-invalido') })
     return send(res, 200, { ticket: criarTicket(b.project), expiresInMs: TICKET_TTL_MS })
   }
 
   if (m === 'POST' && p === '/api/events') {
     const b = await readBody(req)
-    if (!validKey(b.project)) return send(res, 400, { error: 'project inválido' })
+    if (!validKey(b.project)) return send(res, 400, { error: msg('geral.project-invalido') })
     const pr = proj(b.project)
     let data = b.data && typeof b.data === 'object' && !Array.isArray(b.data) ? b.data : {}
     if (String(b.type) === 'message') { const { agentId: dAg } = data; data = sanitizeMessage(data); if (typeof dAg === 'string') data.agentId = dAg } // V1-34 (#211)
@@ -829,7 +833,7 @@ async function route(req, res) {
   // --- SSE para o navegador ---
   if (m === 'GET' && p === '/api/stream') {
     const key = url.searchParams.get('project')
-    if (!validKey(key)) return send(res, 400, { error: 'project inválido' })
+    if (!validKey(key)) return send(res, 400, { error: msg('geral.project-invalido') })
     const pr = proj(key)
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
     pr.clients.add(res)
@@ -848,19 +852,19 @@ async function route(req, res) {
   // --- perguntas / permissões ---
   if (m === 'POST' && p === '/api/questions') {
     const b = await readBody(req)
-    if (!validKey(b.project)) return send(res, 400, { error: 'project inválido' })
+    if (!validKey(b.project)) return send(res, 400, { error: msg('geral.project-invalido') })
     const kind = ['permission', 'decision', 'waiting'].includes(b.kind) ? b.kind : 'ask'
-    if (kind !== 'permission' && !Array.isArray(b.questions)) return send(res, 400, { error: 'questions deve ser lista' })
+    if (kind !== 'permission' && !Array.isArray(b.questions)) return send(res, 400, { error: msg('pergunta.questions-lista') })
     // V1-18 (#178): decision exige 2 a 4 opções; waiting aceita 0 a 4 (o excedente é cortado).
     const opts0 = kind !== 'permission' && b.questions[0] && Array.isArray(b.questions[0].options) ? b.questions[0].options : []
-    if (kind === 'decision' && (opts0.length < 2 || opts0.length > 4)) return send(res, 400, { error: 'decision exige de 2 a 4 opções' })
+    if (kind === 'decision' && (opts0.length < 2 || opts0.length > 4)) return send(res, 400, { error: msg('pergunta.decision-opcoes') })
     const questions = kind === 'permission' ? [] : b.questions.slice(0, 4).map((x, i) => (kind === 'waiting' && i === 0 && x && Array.isArray(x.options) ? { ...x, options: x.options.slice(0, 4) } : x))
     const recommended = Number.isInteger(b.recommended) && b.recommended >= 0 && b.recommended < Math.min(opts0.length, 4) ? b.recommended : null
     // expiresAt (epoch ms, opcional): prazo da permissão. Número finito, no futuro e em até 24 h; senão 400.
     let expiresAt = null
     if (b.expiresAt !== undefined && b.expiresAt !== null) {
       const x = b.expiresAt
-      if (typeof x !== 'number' || !Number.isFinite(x) || x <= Date.now() || x > Date.now() + MAX_EXPIRES_MS) return send(res, 400, { error: 'expiresAt inválido (epoch ms no futuro, até 24 h)' })
+      if (typeof x !== 'number' || !Number.isFinite(x) || x <= Date.now() || x > Date.now() + MAX_EXPIRES_MS) return send(res, 400, { error: msg('pergunta.expires-invalido') })
       expiresAt = Math.round(x)
     }
     const pr = proj(b.project)
@@ -889,7 +893,7 @@ async function route(req, res) {
   const qm = p.match(/^\/api\/questions\/([A-Za-z0-9]+)$/)
   if (m === 'GET' && qm) {
     const ent = questionIndex.get(qm[1])
-    if (!ent) return send(res, 404, { error: 'pergunta desconhecida' })
+    if (!ent) return send(res, 404, { error: msg('pergunta.desconhecida') })
     const waitS = Math.min(Math.max(Number(url.searchParams.get('wait') || 0), 0), 25)
     if (ent.q.status === 'pending' && waitS > 0) {
       await new Promise((resolve) => {
@@ -907,7 +911,7 @@ async function route(req, res) {
   if (m === 'POST' && p === '/api/answers') {
     const b = await readBody(req)
     const ent = questionIndex.get(String(b.id || ''))
-    if (!ent) return send(res, 404, { error: 'pergunta desconhecida' })
+    if (!ent) return send(res, 404, { error: msg('pergunta.desconhecida') })
     const q = ent.q
     const source = b.source === 'chat' ? 'chat' : 'office'
     // A 1a resposta vale: qualquer resposta posterior é recusada com 409.
@@ -915,14 +919,14 @@ async function route(req, res) {
     let answers
     if (q.kind === 'permission') {
       const d = source === 'chat' ? 'chat' : b.decision
-      if (d !== 'allow' && d !== 'deny' && d !== 'chat') return send(res, 400, { error: 'decision deve ser allow|deny' })
+      if (d !== 'allow' && d !== 'deny' && d !== 'chat') return send(res, 400, { error: msg('pergunta.decision-invalido') })
       // #189: permissão só no app: o escritório não aprova nem nega (defesa em profundidade; o plugin já nem consulta). O chat fecha o cartão.
-      if (q.onlyInApp && source === 'office') return send(res, 409, { error: 'aprove no app do Claude', onlyInApp: true })
+      if (q.onlyInApp && source === 'office') return send(res, 409, { error: msg('pergunta.aprove-no-app'), onlyInApp: true })
       // V1-55 (#254): vencido o prazo, o plugin já devolveu o diálogo ao app e não consulta mais o escritório: um allow/deny tardio não teria quem o aplicasse.
-      if (source === 'office' && q.expiresAt && q.expiresAt <= Date.now()) return send(res, 409, { error: 'prazo vencido: aprove no app do Claude', onlyInApp: true })
+      if (source === 'office' && q.expiresAt && q.expiresAt <= Date.now()) return send(res, 409, { error: msg('pergunta.prazo-vencido'), onlyInApp: true })
       answers = { decision: d }
     } else {
-      if (!b.answers || typeof b.answers !== 'object' || Array.isArray(b.answers)) return send(res, 400, { error: 'answers deve ser objeto' })
+      if (!b.answers || typeof b.answers !== 'object' || Array.isArray(b.answers)) return send(res, 400, { error: msg('pergunta.answers-objeto') })
       answers = {}
       for (const [k, v] of Object.entries(b.answers).slice(0, 8)) answers[clip(String(k), 400)] = clip(String(v), 2000)
     }
@@ -930,7 +934,7 @@ async function route(req, res) {
     let ins = null
     if (q.kind === 'waiting' && source === 'office') {
       const text = Object.values(answers).map((v) => String(v).trim()).find(Boolean)
-      if (!text) return send(res, 400, { error: 'resposta vazia' })
+      if (!text) return send(res, 400, { error: msg('pergunta.resposta-vazia') })
       ins = { id: newId('i'), project: ent.key, session: q.session, text: clip(text, 8000), status: 'queued', createdAt: Date.now() }
     }
     closeQuestion(ent.key, q, source, answers)
@@ -941,9 +945,9 @@ async function route(req, res) {
   // --- instruções escritório -> sessão ---
   if (m === 'POST' && p === '/api/instructions') {
     const b = await readBody(req)
-    if (!validKey(b.project)) return send(res, 400, { error: 'project inválido' })
+    if (!validKey(b.project)) return send(res, 400, { error: msg('geral.project-invalido') })
     const text = typeof b.text === 'string' ? b.text.trim() : ''
-    if (!text) return send(res, 400, { error: 'text vazio' })
+    if (!text) return send(res, 400, { error: msg('sessao.texto-vazio') })
     const ins = { id: newId('i'), project: b.project, session: clip(String(b.session || ''), 80), text: clip(text, 8000), status: 'queued', createdAt: Date.now() }
     // L6 (#145): kind 'handoff' pede à sessão que escreva o handoff (o plugin devolve o handoff.result); resume só vale num /compact:
     // é a instrução de retomada que o servidor enfileira quando o command.result do compact voltar ok.
@@ -981,7 +985,7 @@ async function route(req, res) {
     const key = url.searchParams.get('project') || body.project
     let found = false
     for (const k of validKey(key) ? [key] : [...projects.keys()]) if (projects.has(k) && forgetSession(k, id)) found = true
-    return found ? send(res, 200, { ok: true }) : send(res, 404, { error: 'sessão desconhecida' })
+    return found ? send(res, 200, { ok: true }) : send(res, 404, { error: msg('sessao.desconhecida') })
   }
 
   const rm = p.match(/^\/api\/sessions\/([^/]{1,80})\/role$/)
@@ -989,10 +993,10 @@ async function route(req, res) {
     const id = decodeURIComponent(rm[1])
     const body = await readBody(req)
     const key = url.searchParams.get('project') || body.project
-    if (body.role !== 'manager' && body.role !== 'po' && body.role !== 'lead') return send(res, 400, { error: "role deve ser 'manager', 'po' ou 'lead'" })
-    if (!validKey(key)) return send(res, 400, { error: 'project inválido' })
+    if (body.role !== 'manager' && body.role !== 'po' && body.role !== 'lead') return send(res, 400, { error: msg('sessao.role-invalido') })
+    if (!validKey(key)) return send(res, 400, { error: msg('geral.project-invalido') })
     const s = projects.has(key) ? projects.get(key).sessions.get(id) : null
-    if (!s) return send(res, 404, { error: 'sessão desconhecida' })
+    if (!s) return send(res, 404, { error: msg('sessao.desconhecida') })
     for (const x of setRole(key, id, body.role)) broadcastSession(key, x)
     return send(res, 200, { ok: true, role: roleOf(key, id), session: publicSession(s) })
   }
@@ -1002,15 +1006,15 @@ async function route(req, res) {
   if (m === 'PUT' && p === '/api/roles') {
     const body = await readBody(req)
     const key = typeof body.key === 'string' ? body.key.trim().toLowerCase() : ''
-    if (!PROFILE_ROLE_KEY_RE.test(key)) return send(res, 400, { error: 'key inválida' })
+    if (!PROFILE_ROLE_KEY_RE.test(key)) return send(res, 400, { error: msg('geral.key-invalida') })
     const remove = body.role === null || body.role === ''
-    if (!remove && !ACCEPTED_ROLES.includes(body.role)) return send(res, 400, { error: 'role inválido', accepted: ACCEPTED_ROLES })
-    if (!remove && !profileRoles.has(key) && profileRoles.size >= MAX_PROFILE_ROLES) return send(res, 400, { error: 'tabela de papéis cheia' })
+    if (!remove && !ACCEPTED_ROLES.includes(body.role)) return send(res, 400, { error: msg('geral.role-invalido'), accepted: ACCEPTED_ROLES })
+    if (!remove && !profileRoles.has(key) && profileRoles.size >= MAX_PROFILE_ROLES) return send(res, 400, { error: msg('sessao.tabela-papeis-cheia') })
     const prev = profileRoles.get(key)
     if (remove) profileRoles.delete(key); else profileRoles.set(key, body.role)
     try { saveProfileRoles() } catch (e) {
       if (prev === undefined) profileRoles.delete(key); else profileRoles.set(key, prev)
-      return send(res, 500, { error: 'não foi possível gravar profile-roles.json' })
+      return send(res, 500, { error: msg('geral.gravar-profile-roles') })
     }
     for (const k of projects.keys()) broadcast(k, 'profile-roles', { roles: profileRolesObj() })
     return send(res, 200, { ok: true, key, role: remove ? null : body.role, roles: profileRolesObj() })
@@ -1019,8 +1023,8 @@ async function route(req, res) {
   // H8 (#38): elenco disponível do projeto. POST { project, cast: [...] } substitui o elenco; GET ?project= devolve.
   if (m === 'POST' && p === '/api/cast') {
     const b = await readBody(req)
-    if (!validKey(b.project)) return send(res, 400, { error: 'project inválido' })
-    if (!Array.isArray(b.cast)) return send(res, 400, { error: 'cast deve ser uma lista' })
+    if (!validKey(b.project)) return send(res, 400, { error: msg('geral.project-invalido') })
+    if (!Array.isArray(b.cast)) return send(res, 400, { error: msg('geral.cast-lista') })
     const pr = proj(b.project)
     pr.cast = cleanCast(b.cast)
     broadcast(b.project, 'cast', { cast: pr.cast })
@@ -1028,14 +1032,14 @@ async function route(req, res) {
   }
   if (m === 'GET' && p === '/api/cast') {
     const key = url.searchParams.get('project')
-    if (!validKey(key)) return send(res, 400, { error: 'project inválido' })
+    if (!validKey(key)) return send(res, 400, { error: msg('geral.project-invalido') })
     return send(res, 200, { cast: proj(key).cast })
   }
 
   if (m === 'GET' && p === '/api/state') {
     const key = url.searchParams.get('project')
     if (!key) return send(res, 200, { projects: [...projects.entries()].map(([k, v]) => ({ key: k, events: v.events.length, sessions: v.sessions.size, viewers: v.clients.size })) })
-    if (!validKey(key)) return send(res, 400, { error: 'project inválido' })
+    if (!validKey(key)) return send(res, 400, { error: msg('geral.project-invalido') })
     const pr = proj(key)
     return send(res, 200, { events: pr.events, questions: [...pr.questions.values()].map(publicQuestion), sessions: [...pr.sessions.values()].map(publicSession), instructions: pr.instructions, viewers: pr.clients.size })
   }
@@ -1045,22 +1049,22 @@ async function route(req, res) {
 
   if (m === 'POST' && p === '/api/sessions/launch') {
     const b = await readBody(req)
-    if (!b || typeof b !== 'object' || Array.isArray(b)) return send(res, 400, { error: 'corpo inválido' })
-    for (const k of ['cwd', 'path', 'folder', 'dir']) if (k in b) return send(res, 400, { error: 'a pasta vem só do projeto conhecido; não aceito ' + k })
-    if (!validKey(b.project)) return send(res, 400, { error: 'project inválido' })
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return send(res, 400, { error: msg('geral.corpo-invalido') })
+    for (const k of ['cwd', 'path', 'folder', 'dir']) if (k in b) return send(res, 400, { error: msg('lancador.pasta-nao-aceita', { campo: k }) })
+    if (!validKey(b.project)) return send(res, 400, { error: msg('geral.project-invalido') })
     const cwd = launchCwd(b.project)
-    if (!cwd) return send(res, 400, { error: 'projeto desconhecido: abra uma sessão do Claude nele antes' })
+    if (!cwd) return send(res, 400, { error: msg('lancador.projeto-desconhecido') })
     let plan
     try { plan = buildLaunch({ cwd, name: b.name, prompt: b.prompt, claudeBin: resolveClaude(process.env), model: b.model, effort: b.effort }) } catch (e) {
-      if (e instanceof LaunchError) return send(res, e.code, { error: e.message })
+      if (e instanceof LaunchError) return send(res, e.code, { error: e.msg })
       throw e
     }
-    if (!LAUNCH_CAP) return send(res, 501, { error: 'o lançador só abre terminal no Windows' })
+    if (!LAUNCH_CAP) return send(res, 501, { error: msg('lancador.so-windows') })
     const now = Date.now()
     const last = lastLaunch.get(b.project) || 0
     if (now - last < LAUNCH_COOLDOWN_MS) {
       const wait = Math.ceil((LAUNCH_COOLDOWN_MS - (now - last)) / 1000)
-      return send(res, 429, { error: `aguarde ${wait}s: no máximo 1 sessão a cada 5 s por projeto` }, { 'retry-after': String(wait) })
+      return send(res, 429, { error: msg('lancador.aguarde', { s: wait }) }, { 'retry-after': String(wait) })
     }
     const env = childEnv(process.env, { effort: plan.effort }) // sem ANTHROPIC_API_KEY nem ANTHROPIC_AUTH_TOKEN (e sem CLAUDE_CODE_EFFORT_LEVEL se houve effort)
     const pedido = { ...(plan.model ? { modelRequested: plan.model } : {}), ...(plan.effort ? { effortRequested: plan.effort } : {}) }
@@ -1071,7 +1075,7 @@ async function route(req, res) {
     }
     const child = spawn(plan.file, plan.args, { cwd: plan.cwd, env, detached: true, windowsHide: false, windowsVerbatimArguments: true, stdio: 'ignore' })
     const spawned = await new Promise((resolve) => { child.once('spawn', () => resolve(null)); child.once('error', (e) => resolve(e)) })
-    if (spawned) { lastLaunch.delete(b.project); return send(res, 500, { error: 'não consegui abrir o terminal: ' + spawned.message }) }
+    if (spawned) { lastLaunch.delete(b.project); return send(res, 500, { error: msg('lancador.terminal-falhou', { detalhe: spawned.message }) }) }
     child.unref()
     launched.set(plan.sessionId, { pid: child.pid, project: b.project, name: plan.name, at: now, ...pedido })
     return send(res, 200, { sessionId: plan.sessionId, pid: child.pid })
@@ -1081,12 +1085,12 @@ async function route(req, res) {
   // /end: pede o encerramento limpo (instrução `/exit` na fila da sessão; o plugin chama $.command.run). /kill: taskkill /T /F do PID guardado.
   const em = p.match(/^\/api\/sessions\/([^/]{1,80})\/(end|kill)$/)
   if (m === 'POST' && em) {
-    let id; try { id = decodeURIComponent(em[1]) } catch { return send(res, 400, { error: 'id de sessão inválido' }) } // % malformado: 400, não 500
+    let id; try { id = decodeURIComponent(em[1]) } catch { return send(res, 400, { error: msg('lancador.id-invalido') }) } // % malformado: 400, não 500
     const action = em[2]
     const body = await readBody(req)
-    if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, { error: 'corpo inválido' })
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, { error: msg('geral.corpo-invalido') })
     const L = launched.get(id)
-    if (!L) return send(res, 403, { error: 'só encerro sessões que o escritório lançou' })
+    if (!L) return send(res, 403, { error: msg('lancador.so-lancadas') })
     if (action === 'end') {
       const pr = proj(L.project)
       let ins = pr.instructions.find((x) => x.session === id && x.status === 'queued' && x.text === '/exit') // pedido repetido não empilha
@@ -1098,17 +1102,17 @@ async function route(req, res) {
       return send(res, 200, { ok: true, id: ins.id, sessionId: id })
     }
     // kill: só com confirmação explícita vinda da UI (defesa em profundidade; o diálogo é o gatilho humano)
-    if (body.confirmed !== true) return send(res, 400, { error: 'confirmação explícita ausente (confirmed: true)' })
-    if (!LAUNCH_CAP) return send(res, 501, { error: 'encerrar à força só funciona no Windows' })
+    if (body.confirmed !== true) return send(res, 400, { error: msg('lancador.confirmacao-ausente') })
+    if (!LAUNCH_CAP) return send(res, 501, { error: msg('lancador.encerrar-so-windows') })
     let plan = null
-    if (L.pid > 0) { try { plan = buildKill(L.pid) } catch (e) { return send(res, 500, { error: 'PID guardado inválido' }) } }
+    if (L.pid > 0) { try { plan = buildKill(L.pid) } catch (e) { return send(res, 500, { error: msg('lancador.pid-guardado-invalido') }) } }
     if (LAUNCH_DRYRUN) {
       launched.delete(id); markEnded(L.project, id, ENDED_REASON)
       return send(res, 200, { ok: true, sessionId: id, dryRun: { file: plan ? plan.file : null, args: plan ? plan.args : null } })
     }
     let r = { status: 'gone' } // sem PID (o terminal nem abriu): só limpa o estado
     if (plan) r = await killTree(L.pid, { run: (f, a) => runFile(f, a, spawn) })
-    if (r.status === 'failed') return send(res, 500, { error: 'não consegui encerrar o processo: ' + r.error })
+    if (r.status === 'failed') return send(res, 500, { error: msg('lancador.encerrar-falhou', { detalhe: r.errorMsg || detalhe(r.error) }) })
     launched.delete(id); markEnded(L.project, id, ENDED_REASON)
     return send(res, 200, { ok: true, sessionId: id, status: r.status })
   }
@@ -1121,18 +1125,18 @@ async function route(req, res) {
 
   if (await sync.route(req, res, url, { send, readBody })) return
 
-  return send(res, 404, { error: 'não encontrado' })
+  return send(res, 404, { error: msg('geral.nao-encontrado') })
 }
 
 const server = http.createServer((req, res) => {
   route(req, res).catch((err) => {
     if (res.headersSent) return res.end()
-    send(res, err && err.code === 413 ? 413 : err && err.code === 400 ? 400 : 500, { error: String((err && err.message) || err) })
+    send(res, err && err.code === 413 ? 413 : err && err.code === 400 ? 400 : 500, { error: (err && err.msg) || detalhe(String((err && err.message) || err)) })
   })
 })
 // Porta ocupada: sai com código 2 (não 0) e mensagem clara; o plugin também confere o `name` do /api/health (#150).
 server.on('error', (e) => {
-  console.error(e.code === 'EADDRINUSE' ? `ERRO: a porta ${PORT} já está em uso (outro servidor do escritório ou outro programa). Feche o que a usa e tente de novo.` : `erro: ${e.message}`)
+  console.error(e.code === 'EADDRINUSE' ? termo('term.porta-em-uso', { porta: PORT }) : termo('term.erro', { detalhe: e.message }))
   process.exit(e.code === 'EADDRINUSE' ? 2 : 1)
 })
-server.listen(PORT, HOST, () => console.log(`escritorio-agentes POC ouvindo em http://${HOST}:${PORT} (token em ${TOKEN_FILE})`))
+server.listen(PORT, HOST, () => console.log(termo('term.ouvindo', { host: HOST, porta: PORT, arquivo: TOKEN_FILE })))

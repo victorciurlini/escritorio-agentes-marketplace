@@ -6,7 +6,9 @@ import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
 import { execFile as nodeExecFile } from 'node:child_process'
-import { faltasParaMover, mensagemRecusa } from './regra-board.mjs'
+import { faltasParaMover, mensagemRecusaMsg } from './regra-board.mjs'
+import { Msg, msg, detalhe, cortar, expandir, campos, restaurar } from './mensagens.mjs'
+import { termo as tl, lista as listar, descrever } from './idioma.mjs'
 
 // Card #79: o app desktop do Claude pré-aquece sessões em ~/.claude/spares/spare-XXXXXX (pasta temporária, nunca um repo).
 // Reconhece qualquer separador, ignora maiúsculas no Windows e aceita o caminho sem o homedir (contendo /.claude/spares/).
@@ -43,22 +45,23 @@ const BACKOFF_MAX_MS = 300000
 const OUTBOX_MAX = 200 // K6: tamanho máximo da fila offline
 const Q_POSITION = 'mutation EscUpdatePosition($projectId:ID!,$itemId:ID!,$afterId:ID){updateProjectV2ItemPosition(input:{projectId:$projectId,itemId:$itemId,afterId:$afterId}){items(first:1){nodes{id}}}}' // K9
 
+// V1-73 (#291): cada mensagem é do catálogo (server/mensagens.mjs): texto em português + código estável para o cliente traduzir.
 const MSG = {
-  wait: 'Aguardando uma sessão para descobrir o repositório.',
-  off: 'GitHub desligado neste servidor (ESCRITORIO_GH_OFF).',
-  localChosen: 'Quadro local escolhido para este projeto.',
-  norepo: 'A pasta da sessão não é um repositório git.',
-  noorigin: 'Este repositório git não tem remote origin.',
-  notgithub: 'O remote origin não é do GitHub.',
-  nogh: 'GitHub desconectado: instale o gh e rode gh auth login.',
-  none: 'Este repositório não tem GitHub Project ligado.',
-  norepoGh: 'Não encontrei o repositório no GitHub (ou o token não tem acesso a ele).',
-  choose: 'Este repositório tem mais de um GitHub Project. Escolha qual usar.',
-  scope: 'Falta o escopo project no gh. Rode: gh auth refresh -s project',
-  rejected: 'O token do gh foi recusado. Rode gh auth login.',
-  offline: 'Sem conexão com o GitHub; mostrando o último estado salvo.',
-  readOnly: 'O token só tem read:project: o quadro fica somente leitura.',
-  noProject: 'Não encontrei o Project no GitHub (ou o token não tem acesso a ele).',
+  wait: msg('kanban.aguardando-sessao'),
+  off: msg('kanban.gh-desligado'),
+  localChosen: msg('kanban.local-escolhido'),
+  norepo: msg('kanban.sem-repo'),
+  noorigin: msg('kanban.sem-origin'),
+  notgithub: msg('kanban.origin-nao-github'),
+  nogh: msg('kanban.gh-desconectado'),
+  none: msg('kanban.sem-project'),
+  norepoGh: msg('kanban.repo-nao-achado'),
+  choose: msg('kanban.escolher-project'),
+  scope: msg('kanban.falta-escopo'),
+  rejected: msg('kanban.token-recusado'),
+  offline: msg('kanban.offline'),
+  readOnly: msg('kanban.somente-leitura'),
+  noProject: msg('kanban.project-nao-achado'),
 }
 
 // ---------- GraphQL (operationName fixo; o mock despacha por ele) ----------
@@ -268,7 +271,7 @@ function itemToCard(item, F, columnMap) {
   const reopened = type === 'ISSUE' && c.state === 'OPEN' && merged
   const card = {
     key: 'gh:' + item.id, source: 'github',
-    title: clip(String(c.title || '(sem título)'), 200), description: '',
+    title: clip(String(c.title || msg('kanban.sem-titulo').texto), 200), ...(c.title ? {} : { titleCode: 'kanban.sem-titulo' }), description: '', // V1-75 (#293): o texto segue em português; titleCode deixa a tela e o plugin traduzirem
     column: mapColumn(status && status.id, status && status.name, columnMap),
     statusName: status ? clip(String(status.name), 60) : null,
     role, roleName, agent: agente || null, lt, dev, qa, assignees,
@@ -319,8 +322,9 @@ export function parseAgentText(text) {
   return m ? { name: m[1], id6: m[2] } : null
 }
 
+// `message` é uma mensagem do catálogo; `.message` guarda o texto em português e `.msg` a mensagem inteira (com código).
 class GhError extends Error {
-  constructor(kind, message, extra) { super(message); this.kind = kind; Object.assign(this, extra) }
+  constructor(kind, message, extra) { const m = message instanceof Msg ? message : detalhe(message); super(m.texto); this.kind = kind; this.msg = m; Object.assign(this, extra) }
 }
 
 const hhmm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }
@@ -338,7 +342,7 @@ export function branchCardNumber(branch) {
   return m ? Number(m[1]) : null
 }
 
-// Máquina de estados da automação (função pura). Devolve { toColumn, reason } ou null.
+// Máquina de estados da automação (função pura). Devolve { toColumn, reason } ou null (reason = texto em português; o código vem de k7Motivo).
 // trigger 'work': a sessão vinculada começou a trabalhar -> In Progress. trigger 'pr': PR aberto, não draft, não mesclado -> Review.
 // Nunca regride (ordem backlog < todo < in_progress < review < done); 'other' e coluna desconhecida: null; congelado: null.
 // retained: o card saiu de Review para trás (reprovação, devolução à mão); o gatilho 'pr' não o leva de volta a Review.
@@ -346,11 +350,11 @@ export function decideAutoMove({ trigger, column, pr = null, now = 0, frozenUnti
   if (!linked || frozenUntil > now) return null
   if (typeof column !== 'string' || !Object.hasOwn(COL_ORDER, column)) return null
   const cur = COL_ORDER[column]
-  if (trigger === 'work') return cur < COL_ORDER.in_progress ? { toColumn: 'in_progress', reason: 'sessão começou' } : null
+  if (trigger === 'work') return cur < COL_ORDER.in_progress ? { toColumn: 'in_progress', reason: msg('kanban.k7-sessao-comecou').texto } : null
   if (trigger === 'pr') {
     if (retained) return null
     if (!pr || pr.state !== 'OPEN' || pr.isDraft || pr.merged) return null
-    return cur < COL_ORDER.review ? { toColumn: 'review', reason: `PR #${pr.number} aberto` } : null
+    return cur < COL_ORDER.review ? { toColumn: 'review', reason: msg('kanban.k7-pr-aberto', { n: pr.number }).texto } : null
   }
   return null
 }
@@ -388,6 +392,10 @@ export function createGithubSync(opts) {
 
   const red = (s) => redact(s, [...knownTokens])
   const log = (s) => { try { out(red(s)) } catch {} }
+  // V1-73 (#291): tudo que o servidor emite sobre o quadro passa por expandir(): Msg vira texto + <campo>Code + <campo>Params; null limpa o código.
+  const bcast = (key, tipo, dados) => broadcast(key, tipo, expandir(dados, { nulos: true }))
+  // A mensagem de uma falha, com o mesmo corte de antes (n caracteres): mensagem do catálogo quando cabe, senão texto de fora cortado.
+  const detalheDe = (e, n) => (e instanceof GhError && e.msg ? cortar(e.msg, n) : detalhe(red(e && e.message || String(e)).slice(0, n)))
   const info = (key) => { try { return projectInfo(key) || {} } catch { return {} } }
 
   // ----- disco -----
@@ -403,7 +411,7 @@ export function createGithubSync(opts) {
     const all = readProjects()
     const keep = isObj(all[key]) && all[key].autoMove === true // K7: a preferência autoMove sobrevive a trocas de Project
     if (entry === null) { if (keep) all[key] = { autoMove: true }; else delete all[key] } else all[key] = keep ? { ...entry, autoMove: true } : entry
-    try { writeAtomic(projectsFile, all) } catch (e) { log(`[gh] ${key} erro ao gravar projects.json: ${e.message}`) }
+    try { writeAtomic(projectsFile, all) } catch (e) { log(tl('gh.erro-gravar-projects', { key, detalhe: e.message })) }
   }
 
   // ----- cwds persistidos por chave de projeto (sobrevivem ao reinício do servidor) -----
@@ -424,17 +432,17 @@ export function createGithubSync(opts) {
     const next = [c, ...cur.filter((x) => cwdNorm(x) !== cwdNorm(c))].slice(0, MAX_CWDS)
     if (next.length === cur.length && next.every((x, i) => x === cur[i])) return
     all[key] = next
-    try { writeAtomic(cwdsFile, all) } catch (e) { log(`[gh] ${key} erro ao gravar cwds.json: ${red(e.message)}`) }
+    try { writeAtomic(cwdsFile, all) } catch (e) { log(tl('gh.erro-gravar-cwds', { key, detalhe: red(e.message) })) }
   }
 
   // K6: offline e ratelimit sobrevivem ao reinício (com o horário em que o servidor pode voltar a chamar o GitHub)
-  const savedState = (b) => ((b.status === 'offline' || b.status === 'ratelimit') && bound(b) ? { status: b.status, message: b.message, resetAt: b.waitUntil || 0 } : null)
+  const savedState = (b) => ((b.status === 'offline' || b.status === 'ratelimit') && bound(b) ? { status: b.status, ...campos('message', b.message || null), resetAt: b.waitUntil || 0 } : null)
   const fileData = (b) => ({ v: 1, key: b.key, binding: b.binding, fields: b.fields, columnMap: b.columnMap, statusOptions: b.statusOptions, papelOptions: b.papelOptions, hidden: b.hidden, lastSyncAt: b.lastSyncAt, cards: b.cards, localCards: b.localCards, sessionCard: b.sessionCard, mergedSeen: b.mergedSeen, retained: b.retained, outbox: b.outbox, state: savedState(b) })
   const sigOf = (b) => JSON.stringify({ ...fileData(b), lastSyncAt: 0 })
   function persist(b) {
     const sig = sigOf(b)
     if (sig === b.persisted) return
-    try { writeAtomic(path.join(boardsDir, b.key + '.json'), fileData(b)); b.persisted = sig } catch (e) { log(`[gh] ${b.key} erro ao gravar quadro: ${red(e.message)}`) }
+    try { writeAtomic(path.join(boardsDir, b.key + '.json'), fileData(b)); b.persisted = sig } catch (e) { log(tl('gh.erro-gravar-quadro', { key: b.key, detalhe: red(e.message) })) }
   }
 
   function getBoard(key) {
@@ -460,7 +468,7 @@ export function createGithubSync(opts) {
       triedCwd: null, lastDiscoverAt: 0, lastForceAt: 0, fullNext: false, chain: Promise.resolve(), persisted: '',
     }
     if (b.binding) b.source = 'github'
-    if (b.binding && st) { b.restore = { status: st.status, message: typeof st.message === 'string' ? st.message : null }; b.waitUntil = Number(st.resetAt); b.status = st.status; b.message = b.restore.message }
+    if (b.binding && st) { b.restore = { status: st.status, message: restaurar(st.message, st.messageCode, st.messageParams) }; b.waitUntil = Number(st.resetAt); b.status = st.status; b.message = b.restore.message }
     b.persisted = ok ? sigOf(b) : ''
     boards.set(key, b)
     return b
@@ -470,7 +478,7 @@ export function createGithubSync(opts) {
 
   // ----- WireBoard e eventos -----
   const dec = (b, c) => ({ ...c, hidden: !!b.hidden[c.key], queued: b.outbox.some((i) => i.key === c.key) })
-  function wire(b) {
+  function wireRaw(b) {
     const gh = bound(b) ? { owner: b.binding.owner, repo: b.binding.repo || null, ownerType: b.binding.ownerType, projectNumber: b.binding.projectNumber, projectTitle: b.binding.projectTitle || null, projectUrl: b.binding.projectUrl || null } : null
     return {
       project: b.key, source: b.source, status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt,
@@ -482,9 +490,10 @@ export function createGithubSync(opts) {
       cards: (b.source === 'github' ? b.cards : b.localCards).map((c) => dec(b, c)),
     }
   }
+  const wire = (b) => expandir(wireRaw(b), { nulos: true })
   const statusData = (b, notice) => ({ project: b.key, status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt, readOnly: b.readOnly, ...(b.outbox.length || notice ? { outbox: b.outbox.length } : {}), ...(notice ? { notice } : {}) })
-  const emitBoard = (b) => { try { broadcast(b.key, 'board', wire(b)) } catch {} }
-  const emitStatus = (b, notice) => { try { broadcast(b.key, 'board.status', statusData(b, notice)) } catch {} }
+  const emitBoard = (b) => { try { bcast(b.key, 'board', wire(b)) } catch {} }
+  const emitStatus = (b, notice) => { try { bcast(b.key, 'board.status', statusData(b, notice)) } catch {} }
 
   // ----- credencial -----
   const run = (bin, args) => new Promise((resolve, reject) => {
@@ -523,15 +532,15 @@ export function createGithubSync(opts) {
     if (res.status === 401) { tokenCache = null; throw new GhError('auth', MSG.rejected) }
     if (res.status === 403 || res.status === 429) {
       const secondary = /secondary rate limit/i.test(text) || Number.isFinite(retry) && hdr('retry-after') !== null
-      if (secondary || res.status === 429 || /rate limit/i.test(text)) throw new GhError('ratelimit', 'O GitHub pediu para esperar um pouco (limite de uso).', { retryS: Number.isFinite(retry) && hdr('retry-after') !== null ? retry : null })
-      throw new GhError('auth', 'O GitHub negou o acesso (403).')
+      if (secondary || res.status === 429 || /rate limit/i.test(text)) throw new GhError('ratelimit', msg('kanban.limite-uso'), { retryS: Number.isFinite(retry) && hdr('retry-after') !== null ? retry : null })
+      throw new GhError('auth', msg('kanban.acesso-negado'))
     }
-    if (res.status >= 500) throw new GhError('offline', `${MSG.offline} (GitHub ${res.status})`)
+    if (res.status >= 500) throw new GhError('offline', msg('kanban.offline-http', { status: res.status }))
     let json
     try { json = JSON.parse(text) } catch { throw new GhError('offline', MSG.offline) }
     const errs = Array.isArray(json.errors) ? json.errors : []
     if (errs.some((e) => e && e.type === 'INSUFFICIENT_SCOPES')) throw new GhError('auth', MSG.scope)
-    if (!json.data) throw new GhError('graphql', 'Erro do GitHub: ' + red(errs[0] && errs[0].message || `HTTP ${res.status}`).slice(0, 200))
+    if (!json.data) throw new GhError('graphql', msg('kanban.erro-github', { detalhe: red(errs[0] && errs[0].message || `HTTP ${res.status}`).slice(0, 200) }))
     // Escopos vêm do header; fine-grained tokens não o enviam (então não checamos).
     const sc = hdr('x-oauth-scopes')
     let readOnly = false
@@ -563,7 +572,7 @@ export function createGithubSync(opts) {
   }
 
   function enqueue(b, fn) {
-    const p = b.chain.then(() => (stopped ? undefined : fn())).catch((e) => log(`[gh] ${b.key} erro interno: ${e && e.message}`))
+    const p = b.chain.then(() => (stopped ? undefined : fn())).catch((e) => log(tl('gh.erro-interno', { key: b.key, detalhe: e && e.message })))
     b.chain = p
     return p
   }
@@ -673,7 +682,7 @@ export function createGithubSync(opts) {
     b.discovered = true
     b.lastDiscoverAt = now()
     try { await doDiscover(b, force) } catch (e) { discoveryFailed(b, e) }
-    log(`[gh] ${b.key} descoberta: ${b.source}/${b.status}`)
+    log(tl('gh.descoberta', { key: b.key, source: b.source, status: b.status }))
     if (before !== discSig(b)) emitBoard(b)
   }
 
@@ -687,14 +696,14 @@ export function createGithubSync(opts) {
   // ----- falhas e estados -----
   function failure(b, e, emit = true) {
     const kind = e instanceof GhError ? e.kind : 'graphql'
-    const message = red(e && e.message || String(e)).slice(0, 300)
+    const message = detalheDe(e, 300)
     const t = now()
     const backoff = () => { const ms = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** b.backoffN); b.backoffN++; return ms }
     if (kind === 'auth') { b.status = 'auth'; b.message = message; b.waitUntil = t + RETRY_AUTH_MS; if (!b.binding) b.retryDiscover = true }
     else if (kind === 'ratelimit') { b.status = 'ratelimit'; b.message = message; b.waitUntil = t + (e.retryS != null ? e.retryS * 1000 : backoff()) }
     else { b.status = 'offline'; b.message = message; b.waitUntil = t + backoff() }
     b.restore = null
-    log(`[gh] ${b.key} ${b.status}: ${message}`)
+    log(tl('gh.status-falha', { key: b.key, status: b.status, detalhe: descrever(message) }))
     if (bound(b)) persist(b)
     schedule(b)
     if (emit) emitStatus(b)
@@ -769,7 +778,7 @@ export function createGithubSync(opts) {
     if (rate && Number(rate.remaining) < RATE_LOW) {
       const reset = Date.parse(rate.resetAt)
       b.status = 'ratelimit'
-      b.message = `Limite de uso do GitHub quase esgotado; volta às ${Number.isFinite(reset) ? hhmm(reset) : '--:--'}.`
+      b.message = msg('kanban.limite-quase', { hora: Number.isFinite(reset) ? hhmm(reset) : '--:--' })
       if (Number.isFinite(reset) && reset + 1000 > now()) b.waitUntil = reset + 1000
     }
     persist(b) // mergedSeen já está em disco antes de qualquer escrita automática
@@ -778,17 +787,17 @@ export function createGithubSync(opts) {
     for (const op of mergeOps) { startOp(b, op); enqueue(b, () => writeStep(b, op)) }
     if (b.status === 'ok' && !b.readOnly) replayOutbox(b)
     k7AfterPoll(b, items)
-    log(`[gh] ${b.key} poll ${b.status === 'ok' ? 'ok' : b.status} ${next.length} itens custo ${cost} restante ${rate ? rate.remaining : '?'}`)
+    log(tl('gh.poll', { key: b.key, status: b.status === 'ok' ? 'ok' : b.status, n: next.length, custo: cost, restante: rate ? rate.remaining : '?' }))
     if (b.fullNext || colsChanged) { b.fullNext = false; emitBoard(b) } // K9: coluna nova/renomeada/removida vai num `board` inteiro
     else if (upserts.length || removes.length) {
-      try { broadcast(b.key, 'board.patch', { project: b.key, upserts: upserts.map((c) => dec(b, c)), removes, status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {}
+      try { bcast(b.key, 'board.patch', { project: b.key, upserts: upserts.map((c) => dec(b, c)), removes, status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {}
     } else emitStatus(b)
   }
 
   // ----- K4: PR mesclado leva o card para Done (só na transição) -----
   const mergeReason = (c) => {
     const pr = c.type === 'PULL_REQUEST' ? c.number : (((c.prs || []).find((p) => p.merged) || {}).number)
-    return pr ? `PR #${pr} mesclado` : 'PR mesclado'
+    return pr ? msg('kanban.pr-mesclado', { n: pr }) : msg('kanban.pr-mesclado-sem-n')
   }
 
   // Marca mergedSeen (em memória; o chamador persiste) e devolve as escritas automáticas a enfileirar.
@@ -810,22 +819,22 @@ export function createGithubSync(opts) {
       if (!entry) continue
       if (c.column === 'done' || c.reopened) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); continue }
       if (b.pendingOps.has(c.key) || entry.inflight) continue // escrita em voo: tenta no próximo poll
-      if (entry.col !== c.column) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); log(`[gh] ${b.key} ${c.key} movido à mão; merge automático dispensado`); continue }
-      if (entry.tries >= 3) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); log(`[gh] ${b.key} ${c.key} merge: desisti depois de 3 tentativas`); continue }
+      if (entry.col !== c.column) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); log(tl('gh.merge-manual', { key: b.key, card: c.key })); continue }
+      if (entry.tries >= 3) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); log(tl('gh.merge-desisti', { key: b.key, card: c.key })); continue }
       const opt = b.fields && b.fields.statusId ? optionForColumn(b, 'done') : null
-      if (!opt) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); log(`[gh] ${b.key} ${c.key} merge: o Project não tem opção Done`); continue }
+      if (!opt) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); log(tl('gh.merge-sem-done', { key: b.key, card: c.key })); continue }
       const faltasDone = faltasParaMover(b.fields, c, 'done') // #217
-      if (faltasDone.length) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); log(`[gh] ${b.key} ${c.key} merge: não movo para Done, falta ${faltasDone.join(' e ')}; use o card-log`); continue }
+      if (faltasDone.length) { b.mergedSeen[c.key] = true; b.mergeQueue.delete(c.key); log(tl('gh.merge-faltas', { key: b.key, card: c.key, faltas: listar(faltasDone) })); continue }
       entry.tries++; entry.inflight = true
       b.mergedSeen[c.key] = true
       ops.push({ opId: 'merge-' + crypto.randomBytes(5).toString('hex'), key: c.key, expected: null, field: 'column', toColumn: 'done', optionId: opt.id, optionName: opt.name, origin: 'merge', reason: entry.reason })
-      log(`[gh] ${b.key} ${c.key} ${entry.reason}: movendo para Done (tentativa ${entry.tries})`)
+      log(tl('gh.merge-movendo', { key: b.key, card: c.key, motivo: descrever(entry.reason), n: entry.tries }))
     }
     return ops
   }
 
   // ----- K3: escrita (Status, Papel, Agente) -----
-  const emitAck = (b, op, extra) => { try { broadcast(b.key, 'board.ack', { project: b.key, opId: op.opId, key: op.key, ...(op.origin ? { origin: op.origin, reason: op.reason } : {}), ...(op.origin === 'auto' ? { from: op.from, sessionId: op.sessionId } : {}), ...extra }) } catch {} }
+  const emitAck = (b, op, extra) => { try { bcast(b.key, 'board.ack', { project: b.key, opId: op.opId, key: op.key, ...(op.origin ? { origin: op.origin, reason: op.reason } : {}), ...(op.origin === 'auto' ? { from: op.from, sessionId: op.sessionId } : {}), ...extra }) } catch {} }
 
   function startOp(b, op) {
     let set = b.pendingOps.get(op.key)
@@ -848,10 +857,10 @@ export function createGithubSync(opts) {
   function ackFailure(b, op, e, backLabel) {
     const kind = e instanceof GhError ? e.kind : 'graphql'
     let error
-    if (kind === 'offline') error = op.origin === 'merge' ? 'O GitHub não respondeu.' : `O GitHub não respondeu; ${backLabel}.`
-    else error = red(e && e.message || String(e)).slice(0, 300)
+    if (kind === 'offline') error = op.origin === 'merge' ? msg('kanban.gh-sem-resposta') : backLabel
+    else error = detalheDe(e, 300)
     if (kind === 'auth' || kind === 'ratelimit') failure(b, e)
-    log(`[gh] ${b.key} escrita ${op.opId} falhou (${kind}): ${error}`)
+    log(tl('gh.escrita-falhou', { key: b.key, opId: op.opId, kind, erro: descrever(error) }))
     emitAck(b, op, { ok: false, error })
   }
 
@@ -873,9 +882,9 @@ export function createGithubSync(opts) {
     persist(b)
     emitAck(b, op, { ok: true, queued: true })
     const c2 = b.cards[i]
-    if (c2) { try { broadcast(b.key, 'board.patch', { project: b.key, upserts: [dec(b, c2)], removes: [], status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {} }
+    if (c2) { try { bcast(b.key, 'board.patch', { project: b.key, upserts: [dec(b, c2)], removes: [], status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {} }
     emitStatus(b)
-    log(`[gh] ${b.key} escrita ${op.opId} na fila offline (${b.outbox.length})`)
+    log(tl('gh.fila-offline', { key: b.key, opId: op.opId, n: b.outbox.length }))
   }
 
   function opFromItem(b, it) {
@@ -898,7 +907,7 @@ export function createGithubSync(opts) {
           const op = opFromItem(b, it)
           let result = 'fail'
           if (op) { startOp(b, op); await writeStep(b, op); result = op.result || 'fail' }
-          else emitAck(b, { opId: it.opId, key: it.key }, { ok: false, error: 'O Project não tem mais essa opção; a alteração feita offline foi descartada.' })
+          else emitAck(b, { opId: it.opId, key: it.key }, { ok: false, error: msg('kanban.opcao-sumiu') })
           if (result === 'retry') break
           const idx = b.outbox.indexOf(it)
           if (idx >= 0) b.outbox.splice(idx, 1)
@@ -907,9 +916,8 @@ export function createGithubSync(opts) {
         }
       } finally { b.replaying = false }
       if (sent || failed) {
-        let n = sent === 1 ? '1 alteração feita offline foi enviada' : `${sent} alterações feitas offline foram enviadas`
-        if (failed) n += failed === 1 ? '; 1 não pôde ser aplicada' : `; ${failed} não puderam ser aplicadas`
-        b.message = n + '.'
+        const enviadas = sent === 1 ? msg('kanban.fila-enviada-1') : msg('kanban.fila-enviada-n', { n: sent })
+        b.message = failed ? msg('kanban.fila-aviso-falhas', { enviadas, falhas: failed === 1 ? msg('kanban.fila-falha-1') : msg('kanban.fila-falha-n', { n: failed }) }) : msg('kanban.fila-aviso', { enviadas })
         emitStatus(b, b.message)
         scheduleConfirm(b)
       } else if (bound(b)) emitStatus(b)
@@ -919,21 +927,23 @@ export function createGithubSync(opts) {
   async function writeStep(b, op) {
     op.result = 'fail'
     const cached = b.cards.find((c) => c.key === op.key)
+    const slugAnt = cached ? cached.column : 'other'
+    const colAnt = op.field === 'column' ? (slugAnt === 'other' ? msg('kanban.coluna-outros') : colLabel(b, slugAnt)) : null
     const backLabel = op.field === 'column'
-      ? `o card voltou para ${colLabel(b, cached ? cached.column : 'other') || 'a coluna anterior'}`
-      : `${op.field === 'role' ? 'o Papel' : 'o Agente'} voltou ao valor anterior`
+      ? (colAnt ? msg('kanban.gh-sem-resposta-coluna', { coluna: colAnt }) : msg('kanban.gh-sem-resposta-coluna-anterior'))
+      : op.field === 'role' ? msg('kanban.gh-sem-resposta-papel') : msg('kanban.gh-sem-resposta-agente')
     try {
       if (stopped) return
-      if (!bound(b) || !b.fields || !cached) return emitAck(b, op, { ok: false, error: 'O card não está mais neste quadro; atualize e tente de novo.' })
+      if (!bound(b) || !b.fields || !cached) return emitAck(b, op, { ok: false, error: msg('kanban.card-fora-quadro') })
       const F = b.fields
       const fieldId = op.field === 'column' ? F.statusId : op.field === 'role' ? F.papelId : F.agenteId
-      if (!fieldId) return emitAck(b, op, { ok: false, error: 'O Project não tem esse campo.' })
+      if (!fieldId) return emitAck(b, op, { ok: false, error: msg('kanban.sem-campo') })
       const itemId = op.key.slice(3)
       // (1) relê o item
       const r1 = await gql('EscItem', Q_ITEM, { id: itemId })
-      if (!r1.data.node || r1.data.node.isArchived) return emitAck(b, op, { ok: false, error: 'O item não está mais no Project do GitHub.' })
+      if (!r1.data.node || r1.data.node.isArchived) return emitAck(b, op, { ok: false, error: msg('kanban.item-fora-project') })
       const cur = itemToCard(r1.data.node, F, b.columnMap)
-      if (!cur) return emitAck(b, op, { ok: false, error: 'O item não está mais no Project do GitHub.' })
+      if (!cur) return emitAck(b, op, { ok: false, error: msg('kanban.item-fora-project') })
       // (2) detecta sobrescrita (última escrita vence)
       let overwrote
       const ex = isObj(op.expected) ? op.expected : null
@@ -963,7 +973,7 @@ export function createGithubSync(opts) {
       }
       if (op.origin === 'auto') { // K7: nunca regride, nunca toca 'other'; automática pura respeita o congelamento e a retenção
         const co = Object.hasOwn(COL_ORDER, cur.column) ? COL_ORDER[cur.column] : null
-        if (co === null || (op.toColumn === 'review' && b.retained[op.key]) || co >= COL_ORDER[op.toColumn] || (!op.accepted && (b.freeze.get(op.key) || 0) > now())) { log(`[gh] ${b.key} ${op.key} movimento automático dispensado (card em ${cur.column})`); return }
+        if (co === null || (op.toColumn === 'review' && b.retained[op.key]) || co >= COL_ORDER[op.toColumn] || (!op.accepted && (b.freeze.get(op.key) || 0) > now())) { log(tl('gh.auto-dispensado', { key: b.key, card: op.key, coluna: cur.column })); return }
       }
       // (3) a única mutation: updateProjectV2ItemFieldValue
       const value = op.field === 'agent' ? { text: op.value } : { singleSelectOptionId: op.optionId }
@@ -980,8 +990,8 @@ export function createGithubSync(opts) {
         else if (card.column === 'review' || card.column === 'done') delete b.retained[op.key]
       }
       persist(b)
-      if (op.origin === 'merge') { b.mergeQueue.delete(op.key); log(`[gh] ${b.key} ${op.key} ${op.reason}: movido para Done`) }
-      if (op.origin === 'auto') { b.selfMoves.set(op.key, op.toColumn); log(`[gh] ${b.key} ${op.key} ${op.reason}: movido para ${op.toColumn}`) }
+      if (op.origin === 'merge') { b.mergeQueue.delete(op.key); log(tl('gh.merge-movido', { key: b.key, card: op.key, motivo: descrever(op.reason) })) }
+      if (op.origin === 'auto') { b.selfMoves.set(op.key, op.toColumn); log(tl('gh.auto-movido', { key: b.key, card: op.key, motivo: descrever(op.reason), coluna: op.toColumn })) }
       if (op.origin === 'merge') unlinkCard(b, op.key, 'merge')
       op.result = 'ok'
       if (op.replay) { const qi = b.outbox.findIndex((x) => x.opId === op.opId); if (qi >= 0) b.outbox.splice(qi, 1); persist(b) } // o ack já sai sem `queued`
@@ -1003,49 +1013,47 @@ export function createGithubSync(opts) {
   async function createStep(b, op) {
     let issue = null, itemId = null
     const partial = (e) => {
-      const motivo = e instanceof GhError && e.kind === 'offline' ? 'o GitHub não respondeu' : red(e && e.message || String(e)).slice(0, 200)
+      const motivo = e instanceof GhError && e.kind === 'offline' ? msg('kanban.motivo-gh-sem-resposta') : detalheDe(e, 200)
       return issue
-        ? (itemId
-          ? `A issue #${issue.number} foi criada e entrou no Project, mas não consegui terminar de configurá-la (${motivo}). Ajuste a coluna ou o Papel no card; não crie de novo.`
-          : `A issue #${issue.number} foi criada no GitHub, mas não entrou no Project (${motivo}). Adicione-a ao Project pelo github.com; não crie de novo.`)
-        : (e instanceof GhError && e.kind === 'offline' ? 'O GitHub não respondeu; nada foi criado.' : red(e && e.message || String(e)).slice(0, 300))
+        ? (itemId ? msg('kanban.issue-parcial-project', { n: issue.number, motivo }) : msg('kanban.issue-parcial-fora', { n: issue.number, motivo }))
+        : (e instanceof GhError && e.kind === 'offline' ? msg('kanban.gh-sem-resposta-nada-criado') : detalheDe(e, 300))
     }
     try {
       if (stopped) return
-      if (!bound(b) || !b.fields) return emitAck(b, op, { ok: false, key: null, error: 'O quadro não está pronto; tente de novo em instantes.' })
+      if (!bound(b) || !b.fields) return emitAck(b, op, { ok: false, key: null, error: msg('kanban.quadro-nao-pronto') })
       const projectId = b.binding.projectId
       if (op.repo) {
         const r0 = await gql('EscRepoId', Q_REPO_ID, { owner: b.binding.owner, name: b.binding.repo })
         const repoId = r0.data.repository && r0.data.repository.id
-        if (!repoId) throw new GhError('graphql', 'Não achei o repositório no GitHub.')
+        if (!repoId) throw new GhError('graphql', msg('kanban.repo-nao-achei'))
         const r1 = await gql('EscCreateIssue', Q_CREATE_ISSUE, { repositoryId: repoId, title: op.title, body: op.body })
         const iss = r1.data.createIssue && r1.data.createIssue.issue
-        if (!iss || !iss.id) throw new GhError('graphql', 'O GitHub não confirmou a criação da issue.')
+        if (!iss || !iss.id) throw new GhError('graphql', msg('kanban.issue-nao-confirmada'))
         issue = { id: iss.id, number: iss.number }
         const r2 = await gql('EscAddItem', Q_ADD_ITEM, { projectId, contentId: iss.id })
         itemId = r2.data.addProjectV2ItemById && r2.data.addProjectV2ItemById.item && r2.data.addProjectV2ItemById.item.id
-        if (!itemId) throw new GhError('graphql', 'O GitHub não confirmou a entrada no Project.')
+        if (!itemId) throw new GhError('graphql', msg('kanban.entrada-nao-confirmada'))
       } else {
         const r1 = await gql('EscAddDraft', Q_ADD_DRAFT, { projectId, title: op.title, body: op.body })
         itemId = r1.data.addProjectV2DraftIssue && r1.data.addProjectV2DraftIssue.projectItem && r1.data.addProjectV2DraftIssue.projectItem.id
-        if (!itemId) throw new GhError('graphql', 'O GitHub não criou o rascunho no Project.')
+        if (!itemId) throw new GhError('graphql', msg('kanban.rascunho-nao-criado'))
       }
       await gql('EscUpdateField', Q_UPDATE, { projectId, itemId, fieldId: b.fields.statusId, value: { singleSelectOptionId: op.statusOptionId } })
       if (op.papelOptionId) await gql('EscUpdateField', Q_UPDATE, { projectId, itemId, fieldId: b.fields.papelId, value: { singleSelectOptionId: op.papelOptionId } })
       const r3 = await gql('EscItem', Q_ITEM, { id: itemId })
       const card = itemToCard(r3.data.node, b.fields, b.columnMap)
-      if (!card) throw new GhError('graphql', 'Não consegui ler o item criado.')
+      if (!card) throw new GhError('graphql', msg('kanban.item-nao-lido'))
       const i = b.cards.findIndex((c) => c.key === card.key)
       if (i >= 0) { card.position = b.cards[i].position; b.cards[i] = card } else { card.position = b.cards.length; b.cards.push(card) }
       persist(b)
-      log(`[gh] ${b.key} ${op.opId}: ${issue ? 'issue #' + issue.number : 'rascunho'} criado`)
+      log(issue ? tl('gh.criado-issue', { key: b.key, opId: op.opId, n: issue.number }) : tl('gh.criado-rascunho', { key: b.key, opId: op.opId }))
       emitAck(b, op, { ok: true, key: card.key, card: dec(b, card) })
       scheduleConfirm(b)
     } catch (e) {
       const kind = e instanceof GhError ? e.kind : 'graphql'
       if (kind === 'auth' || kind === 'ratelimit') failure(b, e)
       const error = partial(e)
-      log(`[gh] ${b.key} criação ${op.opId} falhou (${kind}): ${error}`)
+      log(tl('gh.criacao-falhou', { key: b.key, opId: op.opId, kind, erro: descrever(error) }))
       emitAck(b, op, { ok: false, key: null, error })
       if (itemId) scheduleConfirm(b)
     }
@@ -1054,25 +1062,25 @@ export function createGithubSync(opts) {
   // Valida (síncrono) e enfileira a criação. Devolve { code, error } ou { op }.
   function acceptCreate(body) {
     const key = validKey(body.project) ? body.project : null
-    if (!key) return { code: 400, error: 'project inválido' }
-    if (typeof body.opId !== 'string' || !OPID_RE.test(body.opId)) return { code: 400, error: 'opId inválido' }
-    if (body.confirm !== true) return { code: 400, error: 'É preciso confirmar a criação (confirm:true).' }
+    if (!key) return { code: 400, error: msg('geral.project-invalido') }
+    if (typeof body.opId !== 'string' || !OPID_RE.test(body.opId)) return { code: 400, error: msg('geral.opid-invalido') }
+    if (body.confirm !== true) return { code: 400, error: msg('kanban.confirmar-criacao') }
     const title = typeof body.title === 'string' ? body.title.trim() : ''
-    if (!title || title.length > 200) return { code: 400, error: 'título obrigatório (até 200 caracteres)' }
-    if (body.body !== undefined && body.body !== null && (typeof body.body !== 'string' || body.body.length > 2000)) return { code: 400, error: 'descrição inválida (até 2000 caracteres)' }
+    if (!title || title.length > 200) return { code: 400, error: msg('kanban.titulo-obrigatorio') }
+    if (body.body !== undefined && body.body !== null && (typeof body.body !== 'string' || body.body.length > 2000)) return { code: 400, error: msg('kanban.descricao-invalida') }
     const b = getBoard(key)
-    if (!bound(b)) return { code: 409, error: 'O quadro deste projeto não é do GitHub.' }
+    if (!bound(b)) return { code: 409, error: msg('kanban.quadro-nao-github') }
     if (b.readOnly) return { code: 409, error: b.message || MSG.readOnly }
-    if (!b.fields || !b.fields.statusId) return { code: 409, error: 'O Project não tem o campo Status.' }
+    if (!b.fields || !b.fields.statusId) return { code: 409, error: msg('kanban.sem-campo-status') }
     const todo = optionForColumn(b, 'todo')
-    if (!todo) return { code: 409, error: 'O Project não tem uma opção do Status para To Do.' }
+    if (!todo) return { code: 409, error: msg('kanban.sem-opcao-todo') }
     let papelOptionId = null
     if (body.role !== undefined && body.role !== null && body.role !== '') {
-      if (typeof body.role !== 'string') return { code: 400, error: 'papel inválido' }
-      if (!b.fields.papelId) return { code: 409, error: 'O Project não tem o campo Papel.' }
+      if (typeof body.role !== 'string') return { code: 400, error: msg('kanban.papel-invalido') }
+      if (!b.fields.papelId) return { code: 409, error: msg('kanban.sem-campo-papel') }
       const name = NAME_BY_ROLE[body.role] || body.role
       const opt = b.papelOptions.find((o) => o.name === name)
-      if (!opt) return { code: 400, error: 'papel inexistente neste Project' }
+      if (!opt) return { code: 400, error: msg('kanban.papel-inexistente') }
       papelOptionId = opt.id
     }
     const op = { opId: body.opId, key: null, title, body: typeof body.body === 'string' && body.body ? body.body : undefined, repo: !!b.binding.repo, statusOptionId: todo.id, papelOptionId }
@@ -1081,7 +1089,7 @@ export function createGithubSync(opts) {
   }
 
   // ----- K5: vínculo card <-> sessão (manual) -----
-  const emitLink = (b, d) => { try { broadcast(b.key, 'board.link', { project: b.key, prevKey: null, prevSessionId: null, by: 'office', ...d }) } catch {} }
+  const emitLink = (b, d) => { try { bcast(b.key, 'board.link', { project: b.key, prevKey: null, prevSessionId: null, by: 'office', ...d }) } catch {} }
 
   // Desvincula a sessão ligada a um card (usado pelo merge do K4).
   function unlinkCard(b, key, by) {
@@ -1095,29 +1103,29 @@ export function createGithubSync(opts) {
   // Valida e aplica. Devolve { code, error } ou { ok, key, number, title }.
   function acceptLink(body) {
     const pk = validKey(body.project) ? body.project : null
-    if (!pk) return { code: 400, error: 'project inválido' }
+    if (!pk) return { code: 400, error: msg('geral.project-invalido') }
     const sid = body.sessionId
-    if (typeof sid !== 'string' || !/^[A-Za-z0-9._:-]{1,120}$/.test(sid)) return { code: 400, error: 'sessionId inválido' }
+    if (typeof sid !== 'string' || !/^[A-Za-z0-9._:-]{1,120}$/.test(sid)) return { code: 400, error: msg('sessao.id-invalido') }
     const b = getBoard(pk)
-    if (!bound(b)) return { code: 409, error: 'O quadro deste projeto não está ligado ao GitHub.' }
+    if (!bound(b)) return { code: 409, error: msg('kanban.quadro-nao-ligado') }
     if (b.readOnly) return { code: 403, error: b.message || MSG.readOnly }
     const by = body.by === 'command' ? 'command' : 'office'
     const sess = ((info(pk).sessions) || []).find((x) => x.id === sid)
     const unlink = body.key === null
     if (unlink && Object.hasOwn(b.sessionCard, sid)) { /* desvincular vale mesmo com a sessão já encerrada (órfão) */ }
-    else if (!sess || sess.ended) return { code: 404, error: 'sessão desconhecida ou encerrada' }
+    else if (!sess || sess.ended) return { code: 404, error: msg('sessao.desconhecida-ou-encerrada') }
     let card = null
     if (!unlink) {
       if (typeof body.key === 'string') card = b.cards.find((c) => c.key === body.key)
       else if (body.number !== undefined && body.number !== null) {
         const n = Number(body.number)
-        if (!Number.isInteger(n) || n < 1) return { code: 400, error: 'number inválido' }
+        if (!Number.isInteger(n) || n < 1) return { code: 400, error: msg('kanban.number-invalido') }
         const repo = b.binding.repo ? `${b.binding.owner}/${b.binding.repo}`.toLowerCase() : null
         const hit = b.cards.filter((c) => c.number === n && (!repo || !c.repo || c.repo.toLowerCase() === repo))
         card = hit.find((c) => c.type === 'ISSUE') || hit.find((c) => c.type === 'PULL_REQUEST') || null
-        if (!card) return { code: 404, error: `Não achei o card #${n} neste Project.` }
-      } else return { code: 400, error: 'informe key ou number' }
-      if (!card) return { code: 404, error: 'card não encontrado' }
+        if (!card) return { code: 404, error: msg('kanban.card-nao-achei', { n }) }
+      } else return { code: 400, error: msg('kanban.informe-key-number') }
+      if (!card) return { code: 404, error: msg('kanban.card-nao-encontrado') }
     }
     const prevKey = (Object.hasOwn(b.sessionCard, sid) && b.sessionCard[sid]) || null
     if (unlink) {
@@ -1136,7 +1144,7 @@ export function createGithubSync(opts) {
     if (text && b.fields && b.fields.agenteId) queueLinkWrite(b, { key: card.key, field: 'agent', value: text, sessionId: sid })
     const lider = b.papelOptions.find((o) => norm(o.name) === 'lider')
     if (lider && b.fields && b.fields.papelId && !card.roleName) queueLinkWrite(b, { key: card.key, field: 'role', value: lider.name, optionId: lider.id, optionName: lider.name, sessionId: sid })
-    return { ok: true, key: card.key, number: card.number, title: card.title }
+    return { ok: true, key: card.key, number: card.number, title: card.title, ...(card.titleCode ? { titleCode: card.titleCode } : {}) }
   }
   function queueLinkWrite(b, part) {
     const op = { opId: 'link-' + crypto.randomBytes(5).toString('hex'), expected: null, origin: 'link', ...part }
@@ -1147,35 +1155,35 @@ export function createGithubSync(opts) {
   // Valida (síncrono) e enfileira. Devolve { code, error } ou { op }.
   function acceptWrite(body, kind) {
     const key = validKey(body.project) ? body.project : null
-    if (!key) return { code: 400, error: 'project inválido' }
-    if (typeof body.opId !== 'string' || !OPID_RE.test(body.opId)) return { code: 400, error: 'opId inválido' }
+    if (!key) return { code: 400, error: msg('geral.project-invalido') }
+    if (typeof body.opId !== 'string' || !OPID_RE.test(body.opId)) return { code: 400, error: msg('geral.opid-invalido') }
     const b = getBoard(key)
-    if (!bound(b)) return { code: 409, error: 'O quadro deste projeto não é do GitHub.' }
+    if (!bound(b)) return { code: 409, error: msg('kanban.quadro-nao-github') }
     if (b.readOnly) return { code: 403, error: b.message || MSG.readOnly }
-    if (typeof body.key !== 'string' || !b.cards.some((c) => c.key === body.key)) return { code: 404, error: 'card não encontrado' }
+    if (typeof body.key !== 'string' || !b.cards.some((c) => c.key === body.key)) return { code: 404, error: msg('kanban.card-nao-encontrado') }
     const op = { opId: body.opId, key: body.key, expected: isObj(body.expected) ? body.expected : null }
     if (kind === 'moves') {
-      if (!(typeof body.toColumn === 'string' && (COLUMNS.includes(body.toColumn) || columnsOf(b.statusOptions, b.columnMap).some((c) => c.slug === body.toColumn)))) return { code: 400, error: 'coluna inválida' } // K9: qualquer coluna do Project
-      if (!b.fields || !b.fields.statusId) return { code: 409, error: 'O Project não tem o campo Status.' }
+      if (!(typeof body.toColumn === 'string' && (COLUMNS.includes(body.toColumn) || columnsOf(b.statusOptions, b.columnMap).some((c) => c.slug === body.toColumn)))) return { code: 400, error: msg('kanban.coluna-invalida') } // K9: qualquer coluna do Project
+      if (!b.fields || !b.fields.statusId) return { code: 409, error: msg('kanban.sem-campo-status') }
       const opt = optionForColumn(b, body.toColumn)
-      if (!opt) return { code: 409, error: 'O Project não tem uma opção do Status para essa coluna.' }
+      if (!opt) return { code: 409, error: msg('kanban.sem-opcao-coluna') }
       const faltas = faltasParaMover(b.fields, b.cards.find((c) => c.key === body.key), body.toColumn) // #217: recusa antes de gravar e antes da fila offline
-      if (faltas.length) return { code: 422, error: mensagemRecusa(b.cards.find((c) => c.key === body.key), body.toColumn, faltas), regra: 'board', falta: faltas }
+      if (faltas.length) return { code: 422, error: mensagemRecusaMsg(b.cards.find((c) => c.key === body.key), body.toColumn, faltas), regra: 'board', falta: faltas }
       Object.assign(op, { field: 'column', toColumn: body.toColumn, optionId: opt.id, optionName: opt.name })
       k7Freeze(b, body.key) // K7: movimento manual do usuário congela a automação do card por 10 min
     } else if (body.field === 'role') {
-      if (typeof body.value !== 'string') return { code: 400, error: 'papel inválido' }
-      if (!b.fields || !b.fields.papelId) return { code: 409, error: 'O Project não tem o campo Papel.' }
+      if (typeof body.value !== 'string') return { code: 400, error: msg('kanban.papel-invalido') }
+      if (!b.fields || !b.fields.papelId) return { code: 409, error: msg('kanban.sem-campo-papel') }
       const opt = b.papelOptions.find((o) => o.name === body.value)
-      if (!opt) return { code: 400, error: 'papel inexistente neste Project' }
+      if (!opt) return { code: 400, error: msg('kanban.papel-inexistente') }
       Object.assign(op, { field: 'role', value: opt.name, optionId: opt.id, optionName: opt.name })
     } else if (body.field === 'agent') {
-      if (typeof body.value !== 'string' || body.value.length > 100 || /[\r\n]/.test(body.value)) return { code: 400, error: 'agente inválido' }
-      if (!b.fields || !b.fields.agenteId) return { code: 409, error: 'O Project não tem o campo Agente.' }
+      if (typeof body.value !== 'string' || body.value.length > 100 || /[\r\n]/.test(body.value)) return { code: 400, error: msg('kanban.agente-invalido') }
+      if (!b.fields || !b.fields.agenteId) return { code: 409, error: msg('kanban.sem-campo-agente') }
       Object.assign(op, { field: 'agent', value: body.value })
-    } else return { code: 400, error: 'field inválido' }
+    } else return { code: 400, error: msg('kanban.field-invalido') }
     if (b.status === 'offline' || (b.outbox.length && b.status !== 'ok')) { // K6: sem rede, a escrita vai direto para a fila
-      if (!canQueue(b, op)) return { code: 409, error: `A fila offline está cheia (${OUTBOX_MAX} alterações); espere a conexão voltar.` }
+      if (!canQueue(b, op)) return { code: 409, error: msg('kanban.fila-cheia', { max: OUTBOX_MAX }) }
       queueOp(b, op)
       return { op, queued: true }
     }
@@ -1193,9 +1201,9 @@ export function createGithubSync(opts) {
       if (stopped) return
       const ordered = byPosition(b.cards)
       const cur = ordered.find((c) => c.key === op.key)
-      if (!bound(b) || !cur) return emitAck(b, op, { ok: false, error: 'O card não está mais neste quadro; atualize e tente de novo.' })
+      if (!bound(b) || !cur) return emitAck(b, op, { ok: false, error: msg('kanban.card-fora-quadro') })
       const after = op.afterKey ? ordered.find((c) => c.key === op.afterKey) : null
-      if (op.afterKey && (!after || after.column !== cur.column)) return emitAck(b, op, { ok: false, error: 'A ordem mudou no GitHub; atualize e tente de novo.' })
+      if (op.afterKey && (!after || after.column !== cur.column)) return emitAck(b, op, { ok: false, error: msg('kanban.ordem-mudou') })
       await gql('EscUpdatePosition', Q_POSITION, { projectId: b.binding.projectId, itemId: op.key.slice(3), afterId: after ? after.key.slice(3) : null })
       // atualiza o cache: tira o card e o põe depois de `after` (ou no topo) e renumera
       const rest = ordered.filter((c) => c.key !== op.key)
@@ -1206,30 +1214,30 @@ export function createGithubSync(opts) {
       persist(b)
       const card = b.cards.find((c) => c.key === op.key)
       emitAck(b, op, { ok: true, card: dec(b, card) })
-      if (moved.length) { try { broadcast(b.key, 'board.patch', { project: b.key, upserts: moved.map((c) => dec(b, c)), removes: [], status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {} }
+      if (moved.length) { try { bcast(b.key, 'board.patch', { project: b.key, upserts: moved.map((c) => dec(b, c)), removes: [], status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {} }
       scheduleConfirm(b)
-    } catch (e) { ackFailure(b, op, e, 'o card voltou à posição anterior') }
+    } catch (e) { ackFailure(b, op, e, msg('kanban.gh-sem-resposta-posicao')) }
   }
 
   // Valida (síncrono) e enfileira. Devolve { code, error } ou { op }.
   function acceptPosition(body) {
     const key = validKey(body.project) ? body.project : null
-    if (!key) return { code: 400, error: 'project inválido' }
-    if (typeof body.opId !== 'string' || !OPID_RE.test(body.opId)) return { code: 400, error: 'opId inválido' }
+    if (!key) return { code: 400, error: msg('geral.project-invalido') }
+    if (typeof body.opId !== 'string' || !OPID_RE.test(body.opId)) return { code: 400, error: msg('geral.opid-invalido') }
     const b = getBoard(key)
-    if (!bound(b)) return { code: 409, error: 'O quadro deste projeto não é do GitHub.' }
+    if (!bound(b)) return { code: 409, error: msg('kanban.quadro-nao-github') }
     if (b.readOnly) return { code: 403, error: b.message || MSG.readOnly }
     const card = typeof body.key === 'string' ? b.cards.find((c) => c.key === body.key) : null
-    if (!card) return { code: 404, error: 'card não encontrado' }
-    if (card.column === 'other') return { code: 400, error: 'Não dá para reordenar um card de Outros.' }
+    if (!card) return { code: 404, error: msg('kanban.card-nao-encontrado') }
+    if (card.column === 'other') return { code: 400, error: msg('kanban.reordenar-outros') }
     const afterKey = body.afterKey === undefined ? null : body.afterKey
     if (afterKey !== null) {
       const a = typeof afterKey === 'string' ? b.cards.find((c) => c.key === afterKey) : null
-      if (!a) return { code: 404, error: 'afterKey não encontrado' }
-      if (a.key === card.key) return { code: 400, error: 'afterKey não pode ser o próprio card' }
-      if (a.column !== card.column) return { code: 400, error: 'afterKey está em outra coluna' }
+      if (!a) return { code: 404, error: msg('kanban.afterkey-nao-encontrado') }
+      if (a.key === card.key) return { code: 400, error: msg('kanban.afterkey-proprio') }
+      if (a.column !== card.column) return { code: 400, error: msg('kanban.afterkey-outra-coluna') }
     }
-    if (b.status === 'offline') return { code: 409, error: 'Sem conexão com o GitHub; não dá para reordenar agora.' }
+    if (b.status === 'offline') return { code: 409, error: msg('kanban.reordenar-offline') }
     const op = { opId: body.opId, key: card.key, afterKey }
     enqueue(b, () => positionStep(b, op))
     return { op }
@@ -1240,7 +1248,7 @@ export function createGithubSync(opts) {
   const BRANCH_EVERY_MS = 60000
   const MAX_AUTO_TRIES = 3
   const sigOfSugg = (s) => [s.kind, s.key, s.toColumn || '', s.sessionId].join('|')
-  const emitSuggest = (b, d) => { try { broadcast(b.key, 'board.suggest', { project: b.key, ...d }) } catch {} }
+  const emitSuggest = (b, d) => { try { bcast(b.key, 'board.suggest', { project: b.key, ...d }) } catch {} }
   const liveSession = (b, sid) => { const s = ((info(b.key).sessions) || []).find((x) => x.id === sid); return !!s && !s.ended }
 
   function setAutoMove(key, on) {
@@ -1248,7 +1256,7 @@ export function createGithubSync(opts) {
     const e = isObj(all[key]) ? { ...all[key] } : {}
     if (on) e.autoMove = true; else delete e.autoMove
     if (Object.keys(e).length) all[key] = e; else delete all[key]
-    try { writeAtomic(projectsFile, all) } catch (e2) { log(`[gh] ${key} erro ao gravar projects.json: ${red(e2.message)}`) }
+    try { writeAtomic(projectsFile, all) } catch (e2) { log(tl('gh.erro-gravar-projects', { key, detalhe: red(e2.message) })) }
   }
 
   function k7Withdraw(b, s) {
@@ -1297,15 +1305,18 @@ export function createGithubSync(opts) {
     const opt = b.fields && b.fields.statusId ? optionForColumn(b, toColumn) : null
     if (!opt) return false
     const faltas = faltasParaMover(b.fields, card, toColumn) // #217
-    if (faltas.length) { log(`[gh] ${b.key} ${card.key} automação não move para ${toColumn}: falta ${faltas.join(' e ')}`); return false }
+    if (faltas.length) { log(tl('gh.auto-nao-move', { key: b.key, card: card.key, coluna: toColumn, faltas: listar(faltas) })); return false }
     const op = {
       opId: 'auto-' + crypto.randomBytes(5).toString('hex'), key: card.key, expected: { column: card.column }, field: 'column', toColumn,
-      optionId: opt.id, optionName: opt.name, origin: 'auto', reason: (accepted ? 'sugestão aceita: ' : 'automático: ') + why, from: card.column, sessionId, accepted: !!accepted,
+      optionId: opt.id, optionName: opt.name, origin: 'auto', reason: msg(accepted ? 'kanban.k7-sugestao-aceita' : 'kanban.k7-automatico', { motivo: why }), from: card.column, sessionId, accepted: !!accepted,
     }
     startOp(b, op)
     enqueue(b, () => writeStep(b, op))
     return true
   }
+
+  // A mensagem do motivo de decideAutoMove (que segue devolvendo texto): 'sessão começou' ou 'PR #N aberto'.
+  const k7Motivo = (d, card, pr) => (d.toColumn === 'review' ? msg('kanban.k7-pr-aberto', { n: pr && pr.number != null ? pr.number : card.number }) : msg('kanban.k7-sessao-comecou'))
 
   // Avalia a máquina de estados para um card vinculado; sugere ou move (autoMove).
   function k7Evaluate(b, card, trigger, pr, sessionId) {
@@ -1319,8 +1330,8 @@ export function createGithubSync(opts) {
       const n = b.autoTries.get(sig) || 0
       if (n >= MAX_AUTO_TRIES) return
       b.autoTries.set(sig, n + 1)
-      k7Move(b, card, d.toColumn, d.reason, sessionId, false)
-    } else k7Offer(b, { kind: 'move', key: card.key, number: card.number, toColumn: d.toColumn, sessionId, reason: d.reason })
+      k7Move(b, card, d.toColumn, k7Motivo(d, card, pr), sessionId, false)
+    } else k7Offer(b, { kind: 'move', key: card.key, number: card.number, toColumn: d.toColumn, sessionId, reason: k7Motivo(d, card, pr) })
   }
 
   // Depois de cada poll: retira sugestões velhas e procura PR aberto (não draft) nos cards vinculados.
@@ -1357,7 +1368,7 @@ export function createGithubSync(opts) {
       const hit = b.cards.filter((c) => c.number === n && (!repo || !c.repo || c.repo.toLowerCase() === repo))
       const card = hit.find((c) => c.type === 'ISSUE') || hit.find((c) => c.type === 'PULL_REQUEST')
       if (!card || Object.values(b.sessionCard).includes(card.key)) return // só no quadro em cache; card já vinculado a outra sessão não é roubado
-      k7Offer(b, { kind: 'link', key: card.key, number: card.number, sessionId: sid, reason: `branch ${branch}` })
+      k7Offer(b, { kind: 'link', key: card.key, number: card.number, sessionId: sid, reason: msg('kanban.k7-branch', { branch }) })
     } catch { /* sem git, sem pasta, detached: nada a sugerir */ }
   }
 
@@ -1381,31 +1392,31 @@ export function createGithubSync(opts) {
     else k7Branch(b, sid, false)
   }
 
-  const pendingSuggestions = (key) => (validKey(key) ? [...getBoard(key).sugg.values()].map((s) => ({ project: key, ...s })) : [])
+  const pendingSuggestions = (key) => (validKey(key) ? [...getBoard(key).sugg.values()].map((s) => expandir({ project: key, ...s })) : [])
 
   // POST /api/board/suggest { project, id, accept }: recusar lembra a recusa (mesmo card, coluna e sessão); aceitar usa o caminho do K3 (move) ou do K5 (link)
   function acceptSuggest(body) {
     const pk = validKey(body.project) ? body.project : null
-    if (!pk) return { code: 400, error: 'project inválido' }
-    if (typeof body.id !== 'string' || typeof body.accept !== 'boolean') return { code: 400, error: 'informe id e accept (booleano)' }
+    if (!pk) return { code: 400, error: msg('geral.project-invalido') }
+    if (typeof body.id !== 'string' || typeof body.accept !== 'boolean') return { code: 400, error: msg('kanban.suggest-corpo') }
     const b = getBoard(pk)
     const s = b.sugg.get(body.id)
-    if (!s) return { code: 404, error: 'Essa sugestão não existe mais.' }
+    if (!s) return { code: 404, error: msg('kanban.sugestao-sumiu') }
     k7Withdraw(b, s)
     if (!body.accept) { b.declined.add(sigOfSugg(s)); return { ok: true, accepted: false } }
-    if (!bound(b)) return { code: 409, error: 'O quadro deste projeto não está ligado ao GitHub.' }
+    if (!bound(b)) return { code: 409, error: msg('kanban.quadro-nao-ligado') }
     if (b.readOnly) return { code: 403, error: b.message || MSG.readOnly }
     const card = b.cards.find((c) => c.key === s.key)
-    if (!card) return { code: 404, error: 'O card não está mais neste quadro.' }
+    if (!card) return { code: 404, error: msg('kanban.card-fora-quadro-curto') }
     if (s.kind === 'link') {
       const r = acceptLink({ project: pk, sessionId: s.sessionId, key: s.key, by: 'office' })
       return r.error ? r : { ok: true, accepted: true, key: r.key }
     }
-    if (b.sessionCard[s.sessionId] !== s.key) return { code: 409, error: 'A sessão não está mais vinculada a esse card.' }
+    if (b.sessionCard[s.sessionId] !== s.key) return { code: 409, error: msg('kanban.sessao-desvinculada') }
     const co = Object.hasOwn(COL_ORDER, card.column) ? COL_ORDER[card.column] : null
-    if (co === null || co >= COL_ORDER[s.toColumn]) return { code: 409, error: `O card já está em ${COL_LABEL[card.column] || 'outra coluna'}.` }
-    if (b.pendingOps.has(card.key)) return { code: 409, error: 'O card ainda está sincronizando; tente de novo.' }
-    if (!k7Move(b, card, s.toColumn, s.reason, s.sessionId, true)) return { code: 409, error: 'O Project não tem uma opção do Status para essa coluna.' }
+    if (co === null || co >= COL_ORDER[s.toColumn]) return { code: 409, error: COL_LABEL[card.column] ? msg('kanban.card-ja-em', { coluna: COL_LABEL[card.column] }) : msg('kanban.card-ja-em-outra') }
+    if (b.pendingOps.has(card.key)) return { code: 409, error: msg('kanban.card-sincronizando') }
+    if (!k7Move(b, card, s.toColumn, s.reason, s.sessionId, true)) return { code: 409, error: msg('kanban.sem-opcao-coluna') }
     return { ok: true, accepted: true }
   }
 
@@ -1500,15 +1511,15 @@ export function createGithubSync(opts) {
   // `check` confere se a linha ainda é a esperada. Divergiu -> 409 com a versão atual e NADA é gravado.
   const issueOps = new Map() // opId -> resposta (idempotência: repetir o mesmo opId devolve a mesma resposta, sem gravar de novo)
   const rememberOp = (opId, r) => { issueOps.set(opId, r); if (issueOps.size > ISSUE_OPS_MAX) issueOps.delete(issueOps.keys().next().value); return r }
-  const MSG_CONFLICT = 'Esta issue foi alterada no GitHub enquanto você editava.'
+  const MSG_CONFLICT = msg('kanban.issue-conflito')
 
   async function issueStep(b, card, body) {
     const m = /^([^/\s]+)\/([^/\s]+)$/.exec(card.repo || '')
-    if (!m || card.number == null) return { code: 409, json: { error: 'Este card não tem uma issue no GitHub.' } }
+    if (!m || card.number == null) return { code: 409, json: { error: msg('kanban.sem-issue') } }
     const r = await gql('EscIssueRead', Q_ISSUE_READ, { owner: m[1], name: m[2], number: card.number })
     const node = r.data.repository && r.data.repository.issueOrPullRequest
-    if (!node) return { code: 404, json: { error: 'Não encontrei a issue no GitHub (ou o token não tem acesso a ela).' } }
-    if (node.__typename !== 'Issue') return { code: 409, json: { error: 'Só issues podem ser editadas aqui; pull requests não.' } }
+    if (!node) return { code: 404, json: { error: msg('kanban.issue-nao-achada') } }
+    if (node.__typename !== 'Issue') return { code: 409, json: { error: msg('kanban.so-issues') } }
     const cur = { title: String(node.title ?? ''), body: String(node.body ?? ''), updatedAt: node.updatedAt || null }
     const conflict = () => ({ code: 409, json: { error: MSG_CONFLICT, current: { title: cur.title, body: cur.body, updatedAt: cur.updatedAt } } })
     let newTitle, newBody
@@ -1539,7 +1550,7 @@ export function createGithubSync(opts) {
       const w = await gql('EscUpdateIssue', q, vars)
       const iss = w.data.updateIssue && w.data.updateIssue.issue
       if (iss) { cur.title = String(iss.title ?? cur.title); cur.body = String(iss.body ?? cur.body); cur.updatedAt = iss.updatedAt || cur.updatedAt }
-      log(`[gh] ${b.key} issue #${card.number} editada pelo escritório (${body.op})`)
+      log(tl('gh.issue-editada', { key: b.key, n: card.number, op: body.op }))
     }
     // o cache do detalhe cai e o item é relido (o quadro reflete o título novo pelo patch/SSE)
     detailCache.delete(b.key + '|' + card.key)
@@ -1552,10 +1563,10 @@ export function createGithubSync(opts) {
         nc.position = b.cards[i].position
         if (nc.rev !== b.cards[i].rev) {
           b.cards[i] = nc; fresh = nc; persist(b)
-          try { broadcast(b.key, 'board.patch', { project: b.key, upserts: [dec(b, nc)], removes: [], status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {}
+          try { bcast(b.key, 'board.patch', { project: b.key, upserts: [dec(b, nc)], removes: [], status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {}
         }
       }
-    } catch (e) { log(`[gh] ${b.key} releitura do item após editar falhou: ${e && e.message}`) }
+    } catch (e) { log(tl('gh.releitura-falhou', { key: b.key, detalhe: e && e.message })) }
     let detail
     try { detail = await cardDetail(b, fresh) } catch { detail = { key: card.key, number: card.number, url: card.url || null, title: cur.title, body: cur.body, updatedAt: cur.updatedAt, comments: [], history: [], historyUrl: null, assignees: [], lt: null, dev: null, qa: null, editable: true } }
     return { code: 200, json: detail }
@@ -1563,36 +1574,35 @@ export function createGithubSync(opts) {
 
   async function acceptIssue(body) {
     const key = validKey(body.project) ? body.project : null
-    if (!key) return { code: 400, json: { error: 'project inválido' } }
-    if (typeof body.opId !== 'string' || !OPID_RE.test(body.opId)) return { code: 400, json: { error: 'opId inválido' } }
+    if (!key) return { code: 400, json: { error: msg('geral.project-invalido') } }
+    if (typeof body.opId !== 'string' || !OPID_RE.test(body.opId)) return { code: 400, json: { error: msg('geral.opid-invalido') } }
     const b = getBoard(key)
     const done = issueOps.get(key + '|' + body.opId)
     if (done) return done
-    if (typeof body.key !== 'string' || body.key.length > 200) return { code: 400, json: { error: 'key inválida' } }
-    if (b.source !== 'github' || !bound(b)) return { code: 409, json: { error: 'O quadro deste projeto não é do GitHub.' } }
+    if (typeof body.key !== 'string' || body.key.length > 200) return { code: 400, json: { error: msg('geral.key-invalida') } }
+    if (b.source !== 'github' || !bound(b)) return { code: 409, json: { error: msg('kanban.quadro-nao-github') } }
     if (b.readOnly) return { code: 403, json: { error: b.message || MSG.readOnly } }
     const card = b.cards.find((c) => c.key === body.key)
-    if (!card) return { code: 404, json: { error: 'card não encontrado' } }
-    if (body.op !== 'edit' && body.op !== 'check') return { code: 400, json: { error: 'op inválida' } }
-    if (card.type === 'DRAFT_ISSUE') return { code: 409, json: { error: 'Rascunho do Project não tem descrição editável aqui; converta em issue no GitHub.' } }
-    if (card.type !== 'ISSUE') return { code: 409, json: { error: 'Só issues podem ser editadas aqui; pull requests não.' } }
+    if (!card) return { code: 404, json: { error: msg('kanban.card-nao-encontrado') } }
+    if (body.op !== 'edit' && body.op !== 'check') return { code: 400, json: { error: msg('kanban.op-invalida') } }
+    if (card.type === 'DRAFT_ISSUE') return { code: 409, json: { error: msg('kanban.rascunho-nao-editavel') } }
+    if (card.type !== 'ISSUE') return { code: 409, json: { error: msg('kanban.so-issues') } }
     if (body.op === 'edit') {
-      if (body.title === undefined && body.body === undefined) return { code: 400, json: { error: 'Nada para salvar: informe título e/ou descrição.' } }
+      if (body.title === undefined && body.body === undefined) return { code: 400, json: { error: msg('kanban.nada-salvar') } }
       if (body.title !== undefined) {
-        if (typeof body.title !== 'string' || !body.title.trim() || body.title.length > TITLE_MAX || /[\r\n]/.test(body.title)) return { code: 400, json: { error: `O título precisa ter de 1 a ${TITLE_MAX} caracteres, em uma linha só.` } }
+        if (typeof body.title !== 'string' || !body.title.trim() || body.title.length > TITLE_MAX || /[\r\n]/.test(body.title)) return { code: 400, json: { error: msg('kanban.titulo-invalido', { max: TITLE_MAX }) } }
       }
-      if (body.body !== undefined && (typeof body.body !== 'string' || body.body.length > BODY_MAX)) return { code: 400, json: { error: `A descrição pode ter até ${BODY_MAX} caracteres.` } }
-      if (!isObj(body.base) || (body.title !== undefined && typeof body.base.title !== 'string') || (body.body !== undefined && typeof body.base.body !== 'string')) return { code: 400, json: { error: 'base inválida: informe o título/descrição de quando a edição começou.' } }
+      if (body.body !== undefined && (typeof body.body !== 'string' || body.body.length > BODY_MAX)) return { code: 400, json: { error: msg('kanban.descricao-longa', { max: BODY_MAX }) } }
+      if (!isObj(body.base) || (body.title !== undefined && typeof body.base.title !== 'string') || (body.body !== undefined && typeof body.base.body !== 'string')) return { code: 400, json: { error: msg('kanban.base-invalida') } }
     } else {
-      if (!Number.isInteger(body.line) || body.line < 0 || body.line > 100000) return { code: 400, json: { error: 'line inválida' } }
-      if (typeof body.checked !== 'boolean') return { code: 400, json: { error: 'checked inválido' } }
-      if (typeof body.expectedLine !== 'string' || body.expectedLine.length > 5000) return { code: 400, json: { error: 'expectedLine inválida' } }
+      if (!Number.isInteger(body.line) || body.line < 0 || body.line > 100000) return { code: 400, json: { error: msg('kanban.line-invalida') } }
+      if (typeof body.checked !== 'boolean') return { code: 400, json: { error: msg('kanban.checked-invalido') } }
+      if (typeof body.expectedLine !== 'string' || body.expectedLine.length > 5000) return { code: 400, json: { error: msg('kanban.expectedline-invalida') } }
     }
     const res = await new Promise((resolve) => {
       enqueue(b, async () => {
         try { resolve(await issueStep(b, card, body)) } catch (e) {
-          const msg = red(e && e.message || String(e)).slice(0, 300)
-          resolve({ code: 502, json: { error: 'Não consegui gravar no GitHub agora: ' + msg } })
+          resolve({ code: 502, json: { error: msg('kanban.gravar-falhou', { detalhe: detalheDe(e, 300) }) } })
         }
       })
     })
@@ -1601,7 +1611,8 @@ export function createGithubSync(opts) {
   }
 
   // ----- rotas /api/board* -----
-  async function route(req, res, url, { send, readBody }) {
+  async function route(req, res, url, { send: send0, readBody }) {
+    const send = (r, code, obj, extra) => send0(r, code, expandir(obj), extra)
     const p = url.pathname
     if (p !== '/api/board' && !p.startsWith('/api/board/')) return false
     const m = req.method
@@ -1609,7 +1620,7 @@ export function createGithubSync(opts) {
 
     if (p === '/api/board' && m === 'GET') {
       const key = keyOf(url.searchParams.get('project'))
-      if (!key) { send(res, 400, { error: 'project inválido' }); return true }
+      if (!key) { send(res, 400, { error: msg('geral.project-invalido') }); return true }
       const b = getBoard(key)
       kick(b)
       send(res, 200, wire(b)); return true
@@ -1618,15 +1629,14 @@ export function createGithubSync(opts) {
     if (p === '/api/board/detail' && m === 'GET') { // K10
       const key = keyOf(url.searchParams.get('project'))
       const ck = url.searchParams.get('key')
-      if (!key) { send(res, 400, { error: 'project inválido' }); return true }
-      if (!ck || ck.length > 200) { send(res, 400, { error: 'key inválida' }); return true }
+      if (!key) { send(res, 400, { error: msg('geral.project-invalido') }); return true }
+      if (!ck || ck.length > 200) { send(res, 400, { error: msg('geral.key-invalida') }); return true }
       const b = getBoard(key)
       const card = (b.source === 'github' ? b.cards : b.localCards).find((c) => c.key === ck)
-      if (!card) { send(res, 404, { error: 'card não encontrado' }); return true }
+      if (!card) { send(res, 404, { error: msg('kanban.card-nao-encontrado') }); return true }
       if (b.source !== 'github') { send(res, 200, { key: card.key, number: null, url: null, assignees: [], lt: null, dev: null, qa: null, history: [], historyUrl: null }); return true }
       try { send(res, 200, await cardDetail(b, card)) } catch (e) {
-        const msg = red(e && e.message || String(e)).slice(0, 300)
-        send(res, 502, { error: 'Não consegui ler o histórico do card no GitHub agora: ' + msg })
+        send(res, 502, { error: msg('kanban.historico-falhou', { detalhe: detalheDe(e, 300) }) })
       }
       return true
     }
@@ -1638,7 +1648,7 @@ export function createGithubSync(opts) {
 
     if (p === '/api/board/sync' && m === 'POST') {
       const key = keyOf((await readBody(req)).project)
-      if (!key) { send(res, 400, { error: 'project inválido' }); return true }
+      if (!key) { send(res, 400, { error: msg('geral.project-invalido') }); return true }
       const b = getBoard(key)
       if (now() - b.lastForceAt >= 2000) { b.lastForceAt = now(); refresh(key, { force: true }) }
       send(res, 202, { ok: true }); return true
@@ -1647,7 +1657,7 @@ export function createGithubSync(opts) {
     if (p === '/api/board/project' && m === 'POST') {
       const body = await readBody(req)
       const key = keyOf(body.project)
-      if (!key) { send(res, 400, { error: 'project inválido' }); return true }
+      if (!key) { send(res, 400, { error: msg('geral.project-invalido') }); return true }
       const b = getBoard(key)
       if (body.local === true) {
         setProjectEntry(key, { local: true })
@@ -1661,7 +1671,7 @@ export function createGithubSync(opts) {
         send(res, 200, wire(b)); return true
       }
       const idx = b.status === 'choose' ? b.choices.findIndex((c) => norm(c.owner) === norm(body.owner) && c.ownerType === body.ownerType && c.projectNumber === Number(body.projectNumber)) : -1
-      if (idx < 0) { send(res, 400, { error: 'escolha inválida' }); return true }
+      if (idx < 0) { send(res, 400, { error: msg('kanban.escolha-invalida') }); return true }
       const chosen = b.choiceInfo[idx]
       setProjectEntry(key, { github: { owner: chosen.owner, ownerType: chosen.ownerType, projectNumber: chosen.projectNumber, repo: chosen.repo } })
       bindGithub(b, chosen)
@@ -1674,10 +1684,10 @@ export function createGithubSync(opts) {
     if (p === '/api/board/local' && m === 'PUT') {
       const body = await readBody(req)
       const key = keyOf(body.project)
-      if (!key) { send(res, 400, { error: 'project inválido' }); return true }
-      if (!Array.isArray(body.cards)) { send(res, 400, { error: 'cards deve ser lista' }); return true }
+      if (!key) { send(res, 400, { error: msg('geral.project-invalido') }); return true }
+      if (!Array.isArray(body.cards)) { send(res, 400, { error: msg('kanban.cards-lista') }); return true }
       const b = getBoard(key)
-      if (b.source !== 'local') { send(res, 409, { error: 'o quadro deste projeto é do GitHub' }); return true }
+      if (b.source !== 'local') { send(res, 409, { error: msg('kanban.quadro-e-github') }); return true }
       const seen = new Set()
       b.localCards = body.cards.slice(0, MAX_LOCAL).map(sanitizeLocal).filter((c) => c && !seen.has(c.key) && seen.add(c.key))
       persist(b)
@@ -1704,13 +1714,13 @@ export function createGithubSync(opts) {
 
     if (p === '/api/board/unlink' && m === 'POST') { // K6: volta ao modo local, mantendo os cards locais e descartando a fila
       const key = keyOf((await readBody(req)).project)
-      if (!key) { send(res, 400, { error: 'project inválido' }); return true }
+      if (!key) { send(res, 400, { error: msg('geral.project-invalido') }); return true }
       const b = getBoard(key)
       const dropped = b.outbox.length
       b.outbox = []; b.sessionCard = {}; b.restore = null
       for (const s of [...b.sugg.values()]) k7Withdraw(b, s) // K7: sugestões abertas deixam de valer
       setProjectEntry(key, { local: true })
-      setLocal(b, dropped ? `${MSG.localChosen} ${dropped === 1 ? '1 alteração pendente foi descartada' : `${dropped} alterações pendentes foram descartadas`}.` : MSG.localChosen, { final: true })
+      setLocal(b, dropped ? (dropped === 1 ? msg('kanban.local-descartada-1') : msg('kanban.local-descartadas-n', { n: dropped })) : MSG.localChosen, { final: true })
       b.discovered = true; b.kicked = true
       persist(b); schedule(b); emitBoard(b)
       send(res, 200, wire(b)); return true
@@ -1731,8 +1741,8 @@ export function createGithubSync(opts) {
     if (p === '/api/board/automove' && m === 'POST') { // K7
       const body = await readBody(req)
       const key = keyOf(body.project)
-      if (!key) { send(res, 400, { error: 'project inválido' }); return true }
-      if (typeof body.autoMove !== 'boolean') { send(res, 400, { error: 'autoMove deve ser booleano' }); return true }
+      if (!key) { send(res, 400, { error: msg('geral.project-invalido') }); return true }
+      if (typeof body.autoMove !== 'boolean') { send(res, 400, { error: msg('kanban.automove-booleano') }); return true }
       const b = getBoard(key)
       setAutoMove(key, body.autoMove); b.autoMove = body.autoMove
       emitBoard(b)
@@ -1742,18 +1752,18 @@ export function createGithubSync(opts) {
     if (p === '/api/board/hide' && m === 'POST') {
       const body = await readBody(req)
       const key = keyOf(body.project)
-      if (!key) { send(res, 400, { error: 'project inválido' }); return true }
-      if (typeof body.hidden !== 'boolean') { send(res, 400, { error: 'hidden deve ser booleano' }); return true }
+      if (!key) { send(res, 400, { error: msg('geral.project-invalido') }); return true }
+      if (typeof body.hidden !== 'boolean') { send(res, 400, { error: msg('kanban.hidden-booleano') }); return true }
       const b = getBoard(key)
       const card = (b.source === 'github' ? b.cards : b.localCards).find((c) => c.key === body.key)
-      if (typeof body.key !== 'string' || !card) { send(res, 404, { error: 'card não encontrado' }); return true }
+      if (typeof body.key !== 'string' || !card) { send(res, 404, { error: msg('kanban.card-nao-encontrado') }); return true }
       if (body.hidden) b.hidden[card.key] = true; else delete b.hidden[card.key]
       persist(b)
-      try { broadcast(b.key, 'board.patch', { project: b.key, upserts: [dec(b, card)], removes: [], status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {}
+      try { bcast(b.key, 'board.patch', { project: b.key, upserts: [dec(b, card)], removes: [], status: b.status, message: b.message, lastSyncAt: b.lastSyncAt, nextSyncAt: b.nextSyncAt }) } catch {}
       send(res, 200, { ok: true }); return true
     }
 
-    send(res, 404, { error: 'não encontrado' })
+    send(res, 404, { error: msg('geral.nao-encontrado') })
     return true
   }
 
