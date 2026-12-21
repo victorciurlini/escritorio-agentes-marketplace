@@ -485,6 +485,8 @@ export const ERROS_SERVIDOR: MapaErro = {
   'geral.project-invalido': (p) => tr('project inválido', p),
   'sessao.id-invalido': (p) => tr('sessionId inválido', p),
   'sessao.desconhecida-ou-encerrada': (p) => tr('sessão desconhecida ou encerrada', p),
+  'sessao.desconhecida': (p) => tr('sessão desconhecida', p),
+  'sessao.titulo-invalido': (p) => tr('title deve ser texto', p),
   'kanban.quadro-nao-ligado': (p) => tr('O quadro deste projeto não está ligado ao GitHub.', p),
   'kanban.number-invalido': (p) => tr('number inválido', p),
   'kanban.card-nao-achei': (p) => tr('Não achei o card #{n} neste Project.', p),
@@ -983,6 +985,7 @@ export function createHandoffTracker(): HandoffTracker {
 }
 
 export const COMMAND_PRAZO_MS = 30000
+export const POLL_PRAZO_MS = 10000 // V1-88 (#319): prazo do GET /api/instructions; sem ele um servidor pendurado prende o poll para sempre
 // Compactar chama o modelo e, no caminho do `command.run` (sessão do app), ainda espera o turno em andamento terminar (o host
 // enfileira o comando e só resolve depois da compactação). Por isso 5 min: cobre um turno longo + o resumo. Vencido, vira erro sem retomada.
 export const COMPACT_PRAZO_MS = 300000
@@ -1267,6 +1270,19 @@ export function parseGpArg(args: string): GpModo {
   if (a === 'po') return 'po'
   if (a === 'link') return 'link'
   return 'abrir'
+}
+
+// V1-86 (#317): `/escritorio nome <nome>` (en: `/office name <name>`) dá nome a esta sessão no escritório; sem texto mostra o atual;
+// `--limpar` (ou `--clear`) volta ao padrão. Subcomando à parte de lt/gp/po/link: não abre o escritório nem promove a GP.
+// Devolve null quando o argumento não é do subcomando `nome`/`name`. O texto do nome vai só ao servidor (que saneia); nunca a um comando.
+export type NomeArg = { acao: 'mostrar' } | { acao: 'limpar' } | { acao: 'definir'; nome: string }
+export function parseNomeArg(args: string): NomeArg | null {
+  const m = /^\s*(nome|name)(?:\s+([\s\S]*))?$/i.exec(String(args ?? ''))
+  if (!m) return null
+  const resto = String(m[2] ?? '').trim()
+  if (!resto) return { acao: 'mostrar' }
+  if (/^--(limpar|clear)$/i.test(resto)) return { acao: 'limpar' }
+  return { acao: 'definir', nome: resto }
 }
 
 // V1-47 (#224): marcador de papel no brief de uma sessão aberta pelo GP. Só vale uma LINHA ISOLADA `[escritorio:papel=po]`

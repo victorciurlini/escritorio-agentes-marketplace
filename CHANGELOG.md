@@ -9,6 +9,16 @@ Each release is recorded in both languages: this file and `CHANGELOG.pt-BR.md`.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
+Sessions get a name in the office, and a reply sent from the office is no longer lost without notice.
+
+### Added
+- **Session name on the character (V1-86, #317):** `/escritorio name <name>` (or `/office name <name>`) names the session in the office, and the character, the panel, and the toasts show it instead of "Lead xxxx". Without a name it shows the current one, and `--clear` goes back to the default. A session opened with a name in **New session** already starts with it, and the name survives a server restart (it is saved in `session-titles.json`).
+
+### Fixed
+- **Reply from the office lost without notice (V1-88, #319):** sometimes a reply or instruction sent from the office never reached the session, and the character stayed on the sofa with no notice. Now the plugin confirms that the session got the message, tries again if it is refused, and keeps the message check from getting stuck. If the session stays idle for 15 s without starting work on it, the session panel shows **⚠ Message not picked up by the session** with a **Resend** button.
+
 ## [1.1.0] - 2026-12-15
 
 Office now speaks English: the interface, the plugin, the local server, and the documentation, with Portuguese still available. This version also fixes a Tech Lead that looked asleep while its subagents were still working.
@@ -109,7 +119,8 @@ First public version: the 3D office connected to real Claude Code sessions, dist
 ### Security
 - **Security and privacy review (V1-6, #153):** the plugin's `live-*.html`/`poc-*.html` launcher is now rewritten without the token 60 s after opening the browser, and activation cleans up the ones left over. Outside Windows, the data folder has `0700` and the token and the Kanban files have `0600`, including when they already existed. New `SECURITY.md` (reporting through private vulnerability reporting) and `PRIVACIDADE.md`, both in the distribution package, and the README recommends the minimum scope for the Kanban token.
 
-[Unreleased]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.0...v1.0.1

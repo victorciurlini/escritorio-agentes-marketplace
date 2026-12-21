@@ -4,11 +4,20 @@
 // (dev/plugin-idioma-test.mjs) conseguir avaliá-lo sem compilar TypeScript. As {variaveis} têm de ser as mesmas da chave.
 export const EN: Record<string, string> = {
   // Comandos (descrições)
-  'Abre o Escritório de Agentes 3D deste projeto e torna esta sessão o Gerente de Projeto (/escritorio lt: abre sem ser GP; /escritorio gp: volta a ser GP; /escritorio po: abre e marca esta sessão como PO; /escritorio link: só mostra um endereço de uso único para abrir à mão, útil no WSL ou sem navegador)':
-    'Opens the 3D office for this project and makes this session the Project Manager (/escritorio tl: open without becoming PM; /escritorio pm: become PM again; /escritorio po: open and mark this session as PO; /escritorio link: just show a one-time link to open by hand, handy on WSL or without a browser)',
+  'Abre o Escritório de Agentes 3D deste projeto e torna esta sessão o Gerente de Projeto (/escritorio lt: abre sem ser GP; /escritorio gp: volta a ser GP; /escritorio po: abre e marca esta sessão como PO; /escritorio link: só mostra um endereço de uso único para abrir à mão, útil no WSL ou sem navegador; /escritorio nome <nome>: dá nome a esta sessão no escritório, e --limpar tira)':
+    'Opens the 3D office for this project and makes this session the Project Manager (/escritorio tl: open without becoming PM; /escritorio pm: become PM again; /escritorio po: open and mark this session as PO; /escritorio link: just show a one-time link to open by hand, handy on WSL or without a browser; /escritorio name <name>: name this session in the office, --clear removes it)',
   'Abre a página POC do canal de volta (eventos, perguntas, instruções)': 'Opens the POC page for the back channel (events, questions, instructions)',
   'Sonda das APIs do engine (contagens e status, sem conteúdo); --fork também testa model.fork e gasta tokens': 'Probes the engine APIs (counts and status, no content); --fork also tests model.fork and spends tokens',
   'Vincula esta sessão a um card do Kanban: /card 15 (ou /card 0 para desvincular)': 'Links this session to a Kanban card: /card 15 (/card 0 or /card none unlinks it)',
+
+  // V1-86 (#317): nome da sessão no escritório
+  'Não consegui falar com o escritório agora; tente /escritorio nome de novo em instantes.': 'Could not reach the office right now; try /escritorio name again in a moment.',
+  'Não consegui ler o nome: {erro}': 'Could not read the name: {erro}',
+  'Não consegui definir o nome: {erro}': 'Could not set the name: {erro}',
+  'Nome desta sessão no escritório: {nome}. Para trocar: /escritorio nome <nome>; para limpar: /escritorio nome --limpar.': 'This session\'s name in the office: {nome}. To change it: /escritorio name <name>; to clear it: /escritorio name --clear.',
+  'Esta sessão está sem nome no escritório (aparece como "Líder xxxx"). Para definir: /escritorio nome <nome>. Para limpar: /escritorio nome --limpar.': 'This session has no name in the office (shown as "Lead xxxx"). To set one: /escritorio name <name>. To clear it: /escritorio name --clear.',
+  'Nome desta sessão no escritório: {nome}.': 'This session\'s name in the office: {nome}.',
+  'O nome desta sessão no escritório foi limpo (volta a "Líder xxxx").': 'This session\'s name in the office was cleared (back to "Lead xxxx").',
 
   // Botão e painel de pergunta no terminal
   '🏢 Abrir escritório': '🏢 Open office',
@@ -182,6 +191,8 @@ export const EN: Record<string, string> = {
   'project inválido': 'invalid project',
   'sessionId inválido': 'invalid sessionId',
   'sessão desconhecida ou encerrada': 'unknown or ended session',
+  'sessão desconhecida': 'unknown session',
+  'title deve ser texto': 'title must be text',
   'O quadro deste projeto não está ligado ao GitHub.': 'This project\'s board isn\'t linked to GitHub.',
   'number inválido': 'invalid number',
   'Não achei o card #{n} neste Project.': 'Couldn\'t find card #{n} in this Project.',

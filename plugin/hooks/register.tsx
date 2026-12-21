@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { OfficeProject, PainelAsk } from '../types'
-import { adicionarFerramentas, ferramentasFaltando, createCallRegistry, permWaitMs, endTurnFor, registerCall, settleCall, settleCallById, unwatchPermission, watchPermission, type PendingCall, type PermWaiter, PEDIR_NAME, PEDIR_TOOL, toolsSpec, WRAP_UP_TOOL, decisaoQuestions, parseDecisao, parseWrapUp, perguntaNoFimDoTurno, respostaDecisao, FILE_TOOLS, PERGUNTAR_NAME, PERGUNTAR_TOOL, buildFile, parsePergunta, perguntaQuestions, raceAsk, respostaTexto, needsRedetect, parseCardArg, planProjectChange, projectFromGit, nativeAnswers, shouldResume, pollOffice, raceAnswer, raceDecision, rememberFile, shouldPublishPermission, isOnlyInApp, classifySessionRefusal, classifySessionResult, appSessionLink, startSessionInfo, START_SESSION_TOOL, permissionExpiresAt, summarize, takeFiles, COMMAND_PRAZO_MS, COMPACT_PRAZO_MS, compactVia, compactVeto, isCompactIndisponivel, type CompactSeen, createHandoffTracker, isHandoffInstruction, errText, modelOutcome, parseCommandInstruction, raceDeadline, profileInfo, listProfiles, classifyHealth, nodeCheck, problemMessage, resolvePort, serverUrl, rememberSub, resumeSubs, parseGpArg, ehWsl, abridores, motivoSemAbridor, toastSemNavegadorAoVivo, toastSemNavegadorDemo, textoWslAbriu, textoLink, textoFalhaAoVivo, textoSemTicket, textoLinkIndisponivel, textoFalhaDemo, parsePapelMarcador, semGpKey, gerenteAtual, manualGerente, gpPergunta, gpSim, gpNao, gpCabecalho, GP_PRAZO_MS, GP_SECTION_ID, classificarErroSonda, limparErroSonda, sondaNegada, linhasDe, contarLinhas, contarThinking, resumirAgentes, temComando, resumirFork, formatarSonda, createConversa, parseKeepaliveMin, parseKeepaliveMax, decidirKeepalive, haSubVivo, linhaDoAgente, decidirFimSub, fimSubPrecisaDaLista, HANDBACK_TOOL, handbackEntregue, idDaTarefaEmSegundoPlano, lembrarDonoDaTarefa, linhaEsperando, reservaPropria, decidirSub, contarSegundoPlano, contarPorStatus, eventoCache, keepalivePrompt, erroDoServidor, type LeitorConversa, type SondaResultado, type GpModo, type LiveSub } from './bridge'
+import { adicionarFerramentas, ferramentasFaltando, createCallRegistry, permWaitMs, endTurnFor, registerCall, settleCall, settleCallById, unwatchPermission, watchPermission, type PendingCall, type PermWaiter, PEDIR_NAME, PEDIR_TOOL, toolsSpec, WRAP_UP_TOOL, decisaoQuestions, parseDecisao, parseWrapUp, perguntaNoFimDoTurno, respostaDecisao, FILE_TOOLS, PERGUNTAR_NAME, PERGUNTAR_TOOL, buildFile, parsePergunta, perguntaQuestions, raceAsk, respostaTexto, needsRedetect, parseCardArg, planProjectChange, projectFromGit, nativeAnswers, shouldResume, pollOffice, raceAnswer, raceDecision, rememberFile, shouldPublishPermission, isOnlyInApp, classifySessionRefusal, classifySessionResult, appSessionLink, startSessionInfo, START_SESSION_TOOL, permissionExpiresAt, summarize, takeFiles, COMMAND_PRAZO_MS, POLL_PRAZO_MS, COMPACT_PRAZO_MS, compactVia, compactVeto, isCompactIndisponivel, type CompactSeen, createHandoffTracker, isHandoffInstruction, errText, modelOutcome, parseCommandInstruction, raceDeadline, profileInfo, listProfiles, classifyHealth, nodeCheck, problemMessage, resolvePort, serverUrl, rememberSub, resumeSubs, parseGpArg, parseNomeArg, type NomeArg, ehWsl, abridores, motivoSemAbridor, toastSemNavegadorAoVivo, toastSemNavegadorDemo, textoWslAbriu, textoLink, textoFalhaAoVivo, textoSemTicket, textoLinkIndisponivel, textoFalhaDemo, parsePapelMarcador, semGpKey, gerenteAtual, manualGerente, gpPergunta, gpSim, gpNao, gpCabecalho, GP_PRAZO_MS, GP_SECTION_ID, classificarErroSonda, limparErroSonda, sondaNegada, linhasDe, contarLinhas, contarThinking, resumirAgentes, temComando, resumirFork, formatarSonda, createConversa, parseKeepaliveMin, parseKeepaliveMax, decidirKeepalive, haSubVivo, linhaDoAgente, decidirFimSub, fimSubPrecisaDaLista, HANDBACK_TOOL, handbackEntregue, idDaTarefaEmSegundoPlano, lembrarDonoDaTarefa, linhaEsperando, reservaPropria, decidirSub, contarSegundoPlano, contarPorStatus, eventoCache, keepalivePrompt, erroDoServidor, type LeitorConversa, type SondaResultado, type GpModo, type LiveSub } from './bridge'
 import { effortDoHook, forgetInstruction, promptSource, rememberInstruction, type PendingInstructions } from './bridge'
 import type { CastSource } from './bridge'
 import type { Problem } from './bridge'
@@ -342,6 +342,8 @@ async function marcarPoPeloMarcador($: EngineInterface): Promise<void> {
 
 // /escritorio e o botão: abre o escritório e, salvo preferência em contrário, promove a sessão a GP.
 async function abrirEPromover($: EngineInterface, args: string): Promise<{ text: string; context?: string[] }> {
+  const nomeArg = parseNomeArg(args)
+  if (nomeArg) return { text: await nomeDaSessao($, nomeArg) } // V1-86 (#317): não abre o escritório nem promove a GP
   const modo = parseGpArg(args)
   if (modo === 'link') return { text: await linkDoEscritorio($) }
   const text = await openOffice($)
@@ -349,6 +351,38 @@ async function abrirEPromover($: EngineInterface, args: string): Promise<{ text:
   return gp ? { text: `${text}
 
 ${gp.text}`, ...(gp.context ? { context: gp.context } : {}) } : { text }
+}
+
+// V1-86 (#317): `/escritorio nome <nome>`: mostra, define ou limpa o nome desta sessão no escritório. Nunca lança; o nome vai só no corpo da chamada ao servidor.
+async function nomeDaSessao($: EngineInterface, a: NomeArg): Promise<string> {
+  const indisponivel = tr('Não consegui falar com o escritório agora; tente /escritorio nome de novo em instantes.')
+  try {
+    failUntil = 0
+    problem = null
+    const p = await ensureProject($)
+    const sid = await sessionId($)
+    if (!(await ready($))) return problem ? problemMessage(problem, currentPort) : indisponivel
+    if (a.acao === 'mostrar') {
+      const st = await api($, 'GET', `/api/state?project=${encodeURIComponent(p.key)}`)
+      if (!st.ok) return st.status === 0 ? indisponivel : tr('Não consegui ler o nome: {erro}', { erro: erroDoServidor(st.json, st.status) })
+      const s = Array.isArray(st.json?.sessions) ? st.json.sessions.find((x: any) => x && String(x.id) === sid) : null
+      const atual = s && typeof s.title === 'string' ? s.title.trim() : ''
+      return atual
+        ? tr('Nome desta sessão no escritório: {nome}. Para trocar: /escritorio nome <nome>; para limpar: /escritorio nome --limpar.', { nome: atual })
+        : tr('Esta sessão está sem nome no escritório (aparece como "Líder xxxx"). Para definir: /escritorio nome <nome>. Para limpar: /escritorio nome --limpar.')
+    }
+    let r = { ok: false, status: 0, json: null as any }
+    for (let i = 0; i < 3; i++) {
+      r = await api($, 'POST', `/api/sessions/${encodeURIComponent(sid)}/title`, { project: p.key, title: a.acao === 'limpar' ? null : a.nome })
+      if (r.ok || r.status !== 404) break
+      try { await $.clock.sleep(600) } catch { break } // a sessão ainda não chegou ao servidor (session.start em segundo plano)
+    }
+    if (!r.ok) return r.status === 0 ? indisponivel : tr('Não consegui definir o nome: {erro}', { erro: erroDoServidor(r.json, r.status) })
+    const t = typeof r.json?.title === 'string' ? r.json.title : ''
+    return t ? tr('Nome desta sessão no escritório: {nome}.', { nome: t }) : tr('O nome desta sessão no escritório foi limpo (volta a "Líder xxxx").')
+  } catch {
+    return indisponivel
+  }
 }
 
 // #269: `/escritorio link` só pede um ticket (uso único, 10 min) e devolve o endereço; não abre o navegador nem promove a GP.
@@ -1343,10 +1377,15 @@ async function runCompactCommand($: EngineInterface, instructions: string): Prom
 // Instruções do navegador -> mensagem na sessão (entra na fila e roda quando ociosa).
 function startPolling($: EngineInterface): void {
   pollTimer?.cancel()
-  let busy = false
+  let busy = false, busyDesde = 0, rodada = 0
   pollTimer = $.clock.every(1000, async () => {
-    if (busy) return
-    busy = true
+    // V1-88 (#319): um GET que nunca responde não pode segurar o poll para sempre. Passado POLL_PRAZO_MS, a rodada presa é abandonada
+    // e outra começa (se a presa ainda resolver, entrega o que trouxe: o servidor já marcou essas instruções como delivered).
+    const agora = await kaAgora($)
+    if (busy && agora - busyDesde < POLL_PRAZO_MS) return
+    if (busy) pollFalhou = true
+    const minha = ++rodada
+    busy = true; busyDesde = agora
     try {
       if (!(await ready($))) { pollFalhou = true; return }
       const p = await ensureProject($)
@@ -1389,13 +1428,14 @@ function startPolling($: EngineInterface): void {
         if (isHandoffInstruction(ins)) handoffs.submitted(ins.id, ins.text)
         else handoffs.noteSubmit() // L6: a sessão passa a ter um turno em andamento (um handoff pedido depois não pode tomar o fim dele)
         const handoffText = isHandoffInstruction(ins) ? ins.text : '' // L6: o hook prompt.submit pode não ver a chamada do próprio plugin; ao aceitar o submit, passa a valer também (se a sessão já estava em turno, pula o fim dele)
-        void Promise.resolve($.prompt.submit({ text: ins.text, asUser: true })).then(() => { forgetInstruction(instructionTexts, ins.text); if (handoffText) handoffs.accepted(handoffText) }).catch(() => { forgetInstruction(instructionTexts, ins.text) }) // sem rejeição solta (hipótese a confirmar na sessão real, #98: o host pode recusar texto começando com '/')
+        // V1-88 (#319): só vale como entregue quando o submit resolve (instruction.accepted); a rejeição vira instruction.failed e o servidor devolve a instrução à fila
+        void Promise.resolve($.prompt.submit({ text: ins.text, asUser: true })).then(() => { forgetInstruction(instructionTexts, ins.text); if (handoffText) handoffs.accepted(handoffText); void emit($, 'instruction.accepted', { id: ins.id }) }).catch((err) => { forgetInstruction(instructionTexts, ins.text); void emit($, 'instruction.failed', { id: ins.id, motivo: errText(err).slice(0, 200) }) }) // sem rejeição solta (hipótese a confirmar na sessão real, #98: o host pode recusar texto começando com '/')
       }
     } catch {
       pollFalhou = true // V1-77: o servidor pode ter caído; na volta reenvia os subs vivos
       // tenta de novo no próximo tick
     } finally {
-      busy = false
+      if (minha === rodada) busy = false // uma rodada abandonada não libera a que a substituiu
     }
   })
 }
@@ -1705,7 +1745,7 @@ async function conferirFerramentas($: EngineInterface): Promise<void> {
 // V1-74 (#292): função (o idioma só é conhecido em tempo de execução). `/office` é apelido do `/escritorio`; as descrições em português
 // são as de sempre. Os argumentos extras (pm, tl, none, unlink) valem em qualquer idioma e ficam no README.
 const comandosSpec = (): { name: string; description: string; dev?: true; aliases?: readonly string[] }[] => [
-  { name: 'escritorio', aliases: ['office'], description: tr('Abre o Escritório de Agentes 3D deste projeto e torna esta sessão o Gerente de Projeto (/escritorio lt: abre sem ser GP; /escritorio gp: volta a ser GP; /escritorio po: abre e marca esta sessão como PO; /escritorio link: só mostra um endereço de uso único para abrir à mão, útil no WSL ou sem navegador)') },
+  { name: 'escritorio', aliases: ['office'], description: tr('Abre o Escritório de Agentes 3D deste projeto e torna esta sessão o Gerente de Projeto (/escritorio lt: abre sem ser GP; /escritorio gp: volta a ser GP; /escritorio po: abre e marca esta sessão como PO; /escritorio link: só mostra um endereço de uso único para abrir à mão, útil no WSL ou sem navegador; /escritorio nome <nome>: dá nome a esta sessão no escritório, e --limpar tira)') },
   // #160: a página POC é ferramenta de desenvolvimento; só aparece com ESCRITORIO_DEV=1.
   { name: 'escritorio-poc', description: tr('Abre a página POC do canal de volta (eventos, perguntas, instruções)'), dev: true },
   { name: 'escritorio-sonda', description: tr('Sonda das APIs do engine (contagens e status, sem conteúdo); --fork também testa model.fork e gasta tokens'), dev: true },

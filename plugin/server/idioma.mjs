@@ -60,6 +60,7 @@ export const TERMINAL = Object.freeze({
   'term.porta-env-invalida': { pt: 'aviso: ESCRITORIO_PORT inválida ({valor}): use um inteiro de 1024 a 65535. Ignorada.', en: 'warning: invalid ESCRITORIO_PORT ({valor}): use an integer from 1024 to 65535. Ignored.' },
   'term.porta-arquivo-invalida': { pt: 'aviso: o arquivo {arquivo} não tem um inteiro de 1024 a 65535. Ignorado.', en: 'warning: the file {arquivo} does not contain an integer from 1024 to 65535. Ignored.' },
   'term.roles-nao-gravado': { pt: 'roles.json não gravado: {detalhe}', en: 'roles.json not saved: {detalhe}' },
+  'term.session-titles-nao-gravado': { pt: 'session-titles.json não gravado: {detalhe}', en: 'session-titles.json not saved: {detalhe}' },
   'term.session-roles-nao-gravado': { pt: 'session-roles.json não gravado: {detalhe}', en: 'session-roles.json not saved: {detalhe}' },
   'term.porta-em-uso': { pt: 'ERRO: a porta {porta} já está em uso (outro servidor do escritório ou outro programa). Feche o que a usa e tente de novo.', en: 'ERROR: port {porta} is already in use (another Office server or another program). Close whatever is using it and try again.' },
   'term.erro': { pt: 'erro: {detalhe}', en: 'error: {detalhe}' },

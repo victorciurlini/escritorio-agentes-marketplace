@@ -19,6 +19,7 @@ Requer o Claude Code 2.1.275 ou mais novo e o Node.js 18 ou mais novo no PATH (h
 | `/escritorio gp` (ou `pm`) | Promove de novo e apaga a preferência. |
 | `/escritorio po` | Abre o escritório e marca a sessão como PO (Product Owner), sem mexer na preferência do `lt`. |
 | `/escritorio link` | Só mostra um endereço de uso único (10 min) para abrir à mão, sem abrir o navegador nem promover a GP. |
+| `/escritorio nome <nome>` (ou `/office name <name>`) | Dá nome a esta sessão no escritório (até 60 caracteres): o personagem mostra o nome no lugar de "Líder xxxx". Sem nome, mostra o atual; `--limpar` tira. Não abre o escritório nem promove a GP, e o nome sobrevive ao reinício do servidor. Uma sessão aberta com nome em **Nova sessão** já nasce com ele. |
 | `/card <N>` | Vincula a sessão ao card N do Kanban (`/card 0`, `/card none` ou `/card unlink` desvincula). |
 
 `pm` (Project Manager) e `tl` (Tech Lead) são as siglas em inglês de `gp` e `lt`; as duas grafias funcionam. O `/office` faz o mesmo que o `/escritorio`. Se você já tem um comando `/office`, o seu prevalece e só o `/escritorio` é registrado.

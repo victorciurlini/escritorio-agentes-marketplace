@@ -4484,6 +4484,10 @@ const EN_PAINEIS = Idioma.registrar('paineis', {
   'Na fila…': 'Queued…',
   '🚪 Abrir sessão: só no app do Claude': '🚪 Open session: Claude app only',
   'Fechar aviso': 'Close notice',
+  '⚠ Mensagem sem resposta da sessão': '⚠ Message not picked up by the session',
+  'A sessão não aceitou a sua mensagem.': 'The session did not accept your message.',
+  'A sessão não iniciou um turno com a sua mensagem. Reenviar?': 'The session did not start a turn with your message. Resend?',
+  'Reenviar a mesma mensagem à sessão': 'Resend the same message to the session',
   'Fechar este aviso': 'Close this notice',
   'Responder…': 'Answer…',
   '🙋 Conversa pendente': '🙋 Pending conversation',
@@ -5023,6 +5027,7 @@ const EN_AVISOS = Idioma.registrar('avisos', {
   'Sem estação livre para {nome}.': 'No free desk for {nome}.',
   'Abrindo a sessão {sid}…': 'Opening session {sid}…',
   'Sessão {sid} conectada.': 'Session {sid} connected.',
+  'Renomeado: {antigo} → {novo}': 'Renamed: {antigo} → {novo}',
   'Sub-agente iniciado: {descricao}': 'Subagent started: {descricao}',
   'Sub-agente iniciado.': 'Subagent started.',
   '{nome} entrou como Gerente de Projeto': '{nome} joined as Project Manager',
@@ -5212,6 +5217,7 @@ const EN_SERVIDOR = Idioma.registrar('servidor', {
   'sessionId inválido': 'invalid sessionId',
   'role deve ser \'manager\', \'po\' ou \'lead\'': 'role must be \'manager\', \'po\' or \'lead\'',
   'tabela de papéis cheia': 'role table is full',
+  'title deve ser texto': 'title must be text',
   'text vazio': 'text is empty',
   'questions deve ser lista': 'questions must be a list',
   'decision exige de 2 a 4 opções': 'decision needs 2 to 4 options',
@@ -5415,6 +5421,7 @@ const ServidorMensagens = (() => {
     'sessao.id-invalido': (p) => tr('sessionId inválido', p),
     'sessao.role-invalido': (p) => tr('role deve ser \'manager\', \'po\' ou \'lead\'', p),
     'sessao.tabela-papeis-cheia': (p) => tr('tabela de papéis cheia', p),
+    'sessao.titulo-invalido': (p) => tr('title deve ser texto', p),
     'sessao.texto-vazio': (p) => tr('text vazio', p),
     'pergunta.questions-lista': (p) => tr('questions deve ser lista', p),
     'pergunta.decision-opcoes': (p) => tr('decision exige de 2 a 4 opções', p),
@@ -7275,7 +7282,7 @@ const Core = (() => {
         context: { used: Math.round(cmax * (o.ctxRatio != null ? o.ctxRatio : rrange(rng, 0.04, 0.18))), max: cmax },
         tokensPerMin: 0, startedAt: state.simTime - (o.uptimeMs || 0), contextHigh: false, contextLevel: 'ok',
         feed: [], filesTouched: [], pendingQuestion: null, hitlSlot: null, loungeSlot: null, leadQuestion: null,
-        externalId: null, live: false, pendingPermission: null, stale: false, launched: false, opening: false, ending: null, contextKnown: false, sending: null, compactReq: null, compactVia: null, paradoDesde: null, effort: null, effortRequested: null, handoff: null, appAviso: null, // v2 (launched: sessão aberta pelo escritório, L1/L3; opening: líder PROVISÓRIO "abrindo…" à espera do session.start, L2; ending: pedido de encerramento em curso, L3) (sending: estado de envio ao servidor, Fase 2)
+        externalId: null, live: false, pendingPermission: null, stale: false, launched: false, opening: false, ending: null, contextKnown: false, sending: null, compactReq: null, compactVia: null, paradoDesde: null, effort: null, effortRequested: null, handoff: null, appAviso: null, semTurno: null, // v2 (launched: sessão aberta pelo escritório, L1/L3; opening: líder PROVISÓRIO "abrindo…" à espera do session.start, L2; ending: pedido de encerramento em curso, L3) (sending: estado de envio ao servidor, Fase 2)
         prompt: null, promptTruncated: false, prompts: [], // prompt recebido (sub) / últimos prompts (líder); opcionais
         appearance: (typeof Chars !== 'undefined' && Chars && typeof Chars.randomAppearance === 'function')
           ? Chars.randomAppearance(aseed) : { seed: aseed },
@@ -7870,6 +7877,24 @@ const Core = (() => {
         a.prompt = src.prompt; a.promptTruncated = !!src.promptTruncated; mark(a, 'prompt');
       }
     }
+    // V1-86 (#317): o título da sessão muda ao vivo (/escritorio nome ou limpar): o personagem troca de nome na hora
+    // (rótulo 3D, painel, avisos) e volta a "Líder xxxx" quando o título some. Só mexe se o nome veio de um título (liveTitle) ou se há título novo.
+    function setLeaderTitle(a, want) {
+      let base;
+      if (want) base = want; else if (a.liveTitle) base = leaderName(a.sessionId); else return;
+      a.liveTitle = !!want;
+      if (a.liveBase === base) return;
+      const prev = a.liveBase;
+      a.liveBase = base;
+      if (prev === undefined && a.name === base) return; // líder provisório do lançador que já tinha esse nome
+      usedNames.delete(a.name);
+      const nn = uniqueName(base); // nomes repetidos ganham sufixo
+      usedNames.add(nn);
+      if (nn === a.name) return;
+      const old = a.name;
+      a.name = nn; mark(a, 'name');
+      feedPush(a, 'system', tr('Renomeado: {antigo} → {novo}', { antigo: old, novo: nn }));
+    }
     // sessão do servidor (publicSession) → líder + subs em execução
     function liveSession(s, instant) {
       if (!s || !s.id) return;
@@ -7880,9 +7905,11 @@ const Core = (() => {
       const fresh = !leader;
       const wantMgr = s.role === 'manager', wantPo = s.role === 'po';
       if (fresh && wantMgr) { const prev = findManager(); if (prev) setManager(prev, false, true); } // o servidor já rebaixou o anterior; evita corrida de mensagens
-      if (!leader) leader = liveSpawn({ sessionId: sid, manager: wantMgr, po: wantPo, model: s.model, idle: !!s.idle, instant: !!instant, stale: !!s.stale, context: s.context, compactVia: s.compactVia, modelRequested: s.modelRequested, effortRequested: s.effortRequested, effort: s.effort, uptimeMs: s.startedAt ? Date.now() - s.startedAt : 0 });
+      const wantName = typeof s.title === 'string' ? s.title.replace(/\s+/g, ' ').trim().slice(0, 60) : ''; // V1-86 (#317): nome da sessão; vazio = padrão "Líder xxxx"
+      if (!leader) leader = liveSpawn({ name: wantName || undefined, sessionId: sid, manager: wantMgr, po: wantPo, model: s.model, idle: !!s.idle, instant: !!instant, stale: !!s.stale, context: s.context, compactVia: s.compactVia, modelRequested: s.modelRequested, effortRequested: s.effortRequested, effort: s.effort, uptimeMs: s.startedAt ? Date.now() - s.startedAt : 0 });
       if (!leader) return;
       setParado(leader, s.paradoDesde);
+      if (fresh) { leader.liveBase = wantName || undefined; leader.liveTitle = !!wantName; } else setLeaderTitle(leader, wantName);
       if (!fresh) {
         if (s.model) setLiveModel(leader, String(s.model), true);
         setLiveLaunchInfo(leader, s); // V1-57 (#256)
@@ -8419,6 +8446,15 @@ const Core = (() => {
           const w = action.aviso && typeof action.aviso === 'object' ? { text: String(action.aviso.text || '').slice(0, 600), appLink: safeAppLink(action.aviso.appLink), kind: action.aviso.kind === 'proposta' ? 'proposta' : 'recusa', at: Date.now() } : null;
           if (!w && !a.appAviso) return;
           a.appAviso = w; mark(a, 'appAviso');
+          return;
+        }
+        case 'LIVE_SEM_TURNO': { // V1-88 (#319): a instrução/resposta foi entregue ao plugin mas a sessão não abriu turno com ela (ou o plugin falhou): { id, text, motivo:'sem-turno'|'falhou' } | null (limpa; com id, só se for o mesmo aviso)
+          const a = action.agentId ? getAgent(action.agentId) : null;
+          if (!a || !a.live) return;
+          const w = action.aviso && typeof action.aviso === 'object' ? { id: String(action.aviso.id || ''), text: String(action.aviso.text || '').slice(0, 8000), motivo: action.aviso.motivo === 'falhou' ? 'falhou' : 'sem-turno', erro: action.aviso.erro ? String(action.aviso.erro).slice(0, 200) : null, at: Date.now() } : null;
+          if (!w) { if (!a.semTurno || (action.id != null && a.semTurno.id !== String(action.id))) return; a.semTurno = null; mark(a, 'semTurno'); return; }
+          if (!w.id || !w.text) return;
+          a.semTurno = w; mark(a, 'semTurno');
           return;
         }
         case 'LIVE_SEND_DISMISS': { const a = action.agentId ? getAgent(action.agentId) : null; if (a) clearSending(a); return; }
@@ -9522,8 +9558,9 @@ const Core = (() => {
     const SEND_TIMEOUT_MS = o.sendTimeoutMs > 0 ? o.sendTimeoutMs : 12000;
     const setT = o.setTimer || ((fn, ms) => setTimeout(fn, ms)), clearT = o.clearTimer || ((t) => clearTimeout(t));
     const jobs = new Map(); // agentId -> envio atual { kind, agentId, refId, path, body, text, decision, attempts, insId }; guarda a ação para o reenvio
-    const INSTR_MAX = 8000, INSTR_STALE_MS = o.instrStaleMs > 0 ? o.instrStaleMs : 60000; // limite do servidor (clip) e prazo do "ainda na fila"
+    const INSTR_MAX = 8000, INSTR_STALE_MS = o.instrStaleMs > 0 ? o.instrStaleMs : 60000, SEM_TURNO_MS = o.semTurnoMs > 0 ? o.semTurnoMs : 15000; // limite do servidor (clip) e prazo do "ainda na fila"
     const staleTimers = new Map(); // agentId -> timer do "ainda na fila"
+    const semTurnoT = new Map(); // V1-88 (#319): id da instrução entregue -> timer dos 15 s sem a sessão abrir um turno com ela
     const deliveredSeen = []; // ids de instrução já entregues vistos no SSE antes da resposta do POST
     const toast = (text, level) => bus.emit('toast', { text, level: level || 'info' });
     const isConnected = () => !!store.getState().live.connected;
@@ -9995,8 +10032,38 @@ const Core = (() => {
           job = { kind: 'instruction', agentId: a.id, refId: null, path: '/api/instructions', body, text: x, decision: null, attempts: 0, insId: null };
         }
       }
-      if (job) run(job);
+      if (job) { if (job.kind === 'instruction' && a.semTurno) dispatch({ type: 'LIVE_SEM_TURNO', agentId: a.id, aviso: null }); run(job); } // V1-88: reenviar (ou enviar outra) dispensa o aviso
       return true; // agente live: o Core nunca aplica efeito local nestas ações
+    }
+    // V1-88 (#319): "entregue" é só "o plugin buscou". Sem startedAt (prompt source:instruction da sessão) em SEM_TURNO_MS, ou com `failed`, avisa o usuário e oferece reenviar.
+    // Comandos do plugin (/compact, /model...) não abrem turno: ficam fora.
+    function semTurno(ins) {
+      if (!ins || ins.id == null) return;
+      const id = String(ins.id), t = semTurnoT.get(id);
+      const sumir = () => { if (t !== undefined && t !== null) clearT(t); semTurnoT.delete(id); };
+      const dest = String(ins.session || ins.deliveredTo || ''); // sem destino: vale a sessão que a buscou
+      const la = leaderOf(dest);
+      if (typeof ins.text === 'string' && ins.text.charAt(0) === '/') return;
+      if (ins.status === 'failed') {
+        sumir();
+        if (la) dispatch({ type: 'LIVE_SEM_TURNO', agentId: la.id, aviso: { id, text: ins.text, motivo: 'falhou', erro: ins.error } });
+        return;
+      }
+      if (ins.startedAt || ins.status === 'queued') { // a sessão abriu o turno, ou o plugin falhou e a instrução voltou à fila (nova tentativa)
+        sumir();
+        if (la && la.semTurno && la.semTurno.id === id) dispatch({ type: 'LIVE_SEM_TURNO', agentId: la.id, id, aviso: null });
+        return;
+      }
+      if (ins.status !== 'delivered' || semTurnoT.has(id) || !la) return;
+      const armar = () => semTurnoT.set(id, setT(() => {
+        semTurnoT.delete(id);
+        const x = leaderOf(dest);
+        if (!x) return;
+        if (store.compactInfo(x.id).busy === true) { armar(); return; } // sessão em turno: o submit entrou na fila do host e o turno com a mensagem vem depois; confere de novo em 15 s
+        dispatch({ type: 'LIVE_SEM_TURNO', agentId: x.id, aviso: { id, text: ins.text, motivo: 'sem-turno', erro: null } });
+      }, SEM_TURNO_MS));
+      armar();
+      if (semTurnoT.size > 50) { const k = semTurnoT.keys().next().value; const x = semTurnoT.get(k); if (x) clearT(x); semTurnoT.delete(k); }
     }
     // SSE `instruction` (queued → delivered): a entrega limpa o estado de envio pelo caminho de *_CONFIRMED
     function onInstruction(ins) {
@@ -10005,6 +10072,7 @@ const Core = (() => {
         if (la && la.handoff && la.handoff.status === 'waiting' && !la.handoff.instructionId) dispatch({ type: 'LIVE_HANDOFF', agentId: la.id, handoff: Object.assign({}, la.handoff, { instructionId: String(ins.id) }) });
       }
       if (ins && ins.id != null && ins.kind === 'resume') onResumeInstruction(ins);
+      semTurno(ins);
       if (!ins || ins.id == null || ins.status !== 'delivered') return;
       const id = String(ins.id);
       const a = agents().find((x) => x.live && x.sending && x.sending.kind === 'instruction' && x.sending.refId === id);
@@ -10143,7 +10211,7 @@ const Core = (() => {
     }
     function stop() {
       running = false; try { if (ctl) ctl.abort(); } catch (e) { /* ignora */ } if (wake) wake();
-      if (hooked) { store.setInterceptor(null); hooked = false; jobs.clear(); for (const t of staleTimers.values()) clearT(t); staleTimers.clear(); } // o Demo volta a funcionar sem driver
+      if (hooked) { store.setInterceptor(null); hooked = false; jobs.clear(); for (const t of staleTimers.values()) clearT(t); staleTimers.clear(); for (const t of semTurnoT.values()) if (t) clearT(t); semTurnoT.clear(); } // o Demo volta a funcionar sem driver
       for (const t of endTimers.values()) clearT(t); endTimers.clear();
       for (const t of openTimers.values()) clearT(t); openTimers.clear();
       setStatus(false);
@@ -14104,6 +14172,22 @@ const UI = (() => {
       dr.avisoLink.hidden = !w.appLink;
       if (w.appLink) dr.avisoLink.setAttribute('href', w.appLink); else dr.avisoLink.removeAttribute('href');
     }
+    // V1-88 (#319): a instrução/resposta chegou ao plugin mas a sessão não abriu um turno com ela (ou o plugin falhou): avisa e oferece reenviar
+    dr.semTurnoBlock = h('div', 'ui-qblock ui-aviso-app ui-turn-missing'); dr.semTurnoBlock.hidden = true; attr(dr.semTurnoBlock, { role: 'alert' });
+    dr.semTurnoHead = h('div', 'ui-qhead', tr('⚠ Mensagem sem resposta da sessão'));
+    dr.semTurnoTxt = h('div', 'ui-qtext');
+    dr.semTurnoResend = btn('ui-btn ui-btn-primary ui-btn-sm', tr('Reenviar'), tr('Reenviar a mesma mensagem à sessão'), () => {
+      const a = dr.id && store.getAgent(dr.id);
+      if (a && a.semTurno) dispatch({ type: 'SEND_INSTRUCTION', agentId: dr.id, text: a.semTurno.text });
+    });
+    dr.semTurnoOk = btn('ui-btn ui-btn-sm', tr('Fechar aviso'), tr('Fechar este aviso'), () => { if (dr.id) dispatch({ type: 'LIVE_SEM_TURNO', agentId: dr.id, aviso: null }); });
+    add(dr.semTurnoBlock, dr.semTurnoHead, dr.semTurnoTxt, add(h('div', 'ui-perm-btns'), dr.semTurnoResend, dr.semTurnoOk));
+    function updateSemTurno(a) {
+      const w = a.live && a.isLeader && a.semTurno;
+      dr.semTurnoBlock.hidden = !w;
+      if (!w) return;
+      setText(dr.semTurnoTxt, (w.motivo === 'falhou' ? tr('A sessão não aceitou a sua mensagem.') : tr('A sessão não iniciou um turno com a sua mensagem. Reenviar?')) + ' “' + (w.text.length > 140 ? w.text.slice(0, 140) + '…' : w.text) + '”');
+    }
     // pergunta pendente
     dr.qBlock = h('div', 'ui-qblock'); dr.qBlock.hidden = true;
     dr.qText = h('div', 'ui-qtext');
@@ -14438,7 +14522,7 @@ const UI = (() => {
     dr.teamList = h('div', 'ui-team-list');
     add(dr.teamSec, h('h3', 'ui-sec-title', tr('Dúvidas da equipe')), dr.teamList);
 
-    add(drBody, dr.permBlock, dr.avisoBlock, dr.staleBlock, dr.qBlock, dr.lqBlock, drId, drPrompt, dr.teamSec, drRes, drFeed, drAct);
+    add(drBody, dr.permBlock, dr.avisoBlock, dr.semTurnoBlock, dr.staleBlock, dr.qBlock, dr.lqBlock, drId, drPrompt, dr.teamSec, drRes, drFeed, drAct);
 
     function agentLink(a) {
       const b = h('button', 'ui-link');
@@ -14630,6 +14714,7 @@ const UI = (() => {
 
       updatePerm(a);
       updateAviso(a);
+      updateSemTurno(a);
 
       // pergunta pendente
       const q = a.state === 'WAITING_USER' && a.pendingQuestion;

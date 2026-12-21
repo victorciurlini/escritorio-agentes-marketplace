@@ -81,6 +81,7 @@ function resolverPorta() {
 const PORT = resolverPorta()
 const TOKEN_FILE = path.join(DIR, 'token')
 const ROLES_FILE = process.env.ESCRITORIO_ROLES_FILE || path.join(DIR, 'roles.json') // { [projectKey]: sessionId } do Gerente de Projeto
+const SESSION_TITLES_FILE = process.env.ESCRITORIO_SESSION_TITLES_FILE || path.join(DIR, 'session-titles.json') // V1-86 (#317): { [projectKey]: { [sessionId]: nome } } dado pelo usuário (/escritorio nome ou Nova sessão)
 const SESSION_ROLES_FILE = process.env.ESCRITORIO_SESSION_ROLES_FILE || path.join(DIR, 'session-roles.json') // V1-47 (#224): { [projectKey]: [sessionId...] } das sessões marcadas como PO
 const PROFILE_ROLES_FILE = process.env.ESCRITORIO_PROFILE_ROLES_FILE || path.join(DIR, 'profile-roles.json') // H7 (#37): { [chave]: papel } fixado pelo usuário
 const MAX_BODY = 256 * 1024
@@ -287,6 +288,57 @@ function saveSessionRoles() {
 }
 loadRoles()
 loadSessionRoles()
+// V1-86 (#317): nome da sessão dado pelo usuário. Vence o title do session.start; persiste em session-titles.json (o formato do session-roles.json não muda).
+const MAX_SESSION_TITLES = 500 // teto de entradas no total: ao passar, as mais antigas saem
+const MAX_TITLE_LEN = 60
+const sessionTitles = new Map() // projectKey -> Map(sessionId -> nome), ordem de inserção = ordem de definição
+const titlesTotal = () => { let n = 0; for (const m of sessionTitles.values()) n += m.size; return n }
+// Saneia: tira controle e quebras, colapsa espaços, corta em 60. Vazio = ''. Não texto = null.
+function cleanTitle(v) {
+  if (typeof v !== 'string') return null
+  return Array.from(v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, MAX_TITLE_LEN).join('').trim()
+}
+function loadSessionTitles() {
+  try {
+    const o = JSON.parse(fs.readFileSync(SESSION_TITLES_FILE, 'utf8'))
+    if (o && typeof o === 'object' && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) {
+      if (!validKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue
+      for (const [id, t] of Object.entries(v)) {
+        const c = cleanTitle(t)
+        if (id && id.length <= 80 && c && titlesTotal() < MAX_SESSION_TITLES) { if (!sessionTitles.has(k)) sessionTitles.set(k, new Map()); sessionTitles.get(k).set(id, c) }
+      }
+    }
+  } catch {} // ausente ou corrompido: começa sem nomes
+}
+function saveSessionTitles() {
+  try {
+    fs.mkdirSync(path.dirname(SESSION_TITLES_FILE), { recursive: true })
+    const tmp = `${SESSION_TITLES_FILE}.${process.pid}.tmp`
+    const o = {}
+    for (const [k, m] of sessionTitles) if (m.size) o[k] = Object.fromEntries(m)
+    fs.writeFileSync(tmp, JSON.stringify(o, null, 2) + '\n', { mode: 0o600 })
+    fs.renameSync(tmp, SESSION_TITLES_FILE) // gravação atômica
+  } catch (e) { console.error(termo('term.session-titles-nao-gravado', { detalhe: e.message })) }
+}
+// Define (título vazio = limpa). Devolve o nome vigente ('' = sem nome) e grava em disco.
+function setSessionTitle(key, id, title) {
+  let m = sessionTitles.get(key)
+  if (!title) {
+    if (m && m.delete(id)) { if (!m.size) sessionTitles.delete(key); saveSessionTitles() }
+    return ''
+  }
+  if (!m) { m = new Map(); sessionTitles.set(key, m) }
+  m.delete(id); m.set(id, title) // reinserir move para o fim (mais recente)
+  while (titlesTotal() > MAX_SESSION_TITLES) { // descarta a entrada mais antiga
+    const [k, mm] = sessionTitles.entries().next().value
+    mm.delete(mm.keys().next().value)
+    if (!mm.size) sessionTitles.delete(k)
+  }
+  saveSessionTitles()
+  return title
+}
+const titleOf = (key, id) => (sessionTitles.get(key) && sessionTitles.get(key).get(id)) || ''
+loadSessionTitles()
 const isPo = (key, id) => !!(poRoles.get(key) && poRoles.get(key).has(id))
 const roleOf = (key, id) => (roles.get(key) === id ? 'manager' : isPo(key, id) ? 'po' : 'lead')
 function addPo(key, id) {
@@ -411,6 +463,29 @@ function publicSession(s) {
 function isStale(s, now) { return !s.ended && STALE_MS > 0 && now - s.lastTs > STALE_MS && !hasOpenTool(s, now) }
 function broadcastSession(key, s) { broadcast(key, 'session', { session: publicSession(s) }) }
 
+// V1-88 (#319): tentativas de entrega de uma instrução cujo $.prompt.submit foi recusado pelo host (a 3ª falha a marca `failed`)
+const INSTRUCAO_TENTATIVAS = 3
+function confirmarInstrucao(pr, ev) {
+  const d = ev.data || {}
+  const ins = pr.instructions.find((x) => x.id === String(d.id || '') && (x.session || x.deliveredTo) === ev.session)
+  if (!ins || ins.status !== 'delivered') return
+  if (ev.type === 'instruction.accepted') { ins.acceptedAt = ev.ts; broadcast(ev.project, 'instruction', ins); return }
+  ins.attempts = (ins.attempts || 0) + 1
+  ins.error = clip(String(d.motivo || 'falha ao enviar o prompt à sessão'), 200)
+  if (ins.attempts < INSTRUCAO_TENTATIVAS) { ins.status = 'queued'; delete ins.deliveredAt; delete ins.deliveredTo } // o próximo poll tenta de novo
+  else ins.status = 'failed'
+  broadcast(ev.project, 'instruction', ins)
+}
+// o prompt `source: instruction` da sessão marca startedAt na instrução entregue dela (casa pelo texto; senão, a mais antiga sem startedAt)
+function marcarInstrucaoIniciada(pr, ev) {
+  const full = String((ev.data && (ev.data.full || ev.data.text)) || '').trim()
+  const abertas = pr.instructions.filter((x) => (x.session || x.deliveredTo) === ev.session && x.status === 'delivered' && !x.startedAt && !x.text.startsWith('/')) // comandos (/compact, /model...) o plugin executa sem prompt
+  const ins = abertas.find((x) => x.text.trim() === full) || abertas.find((x) => full && x.text.trim().startsWith(full.slice(0, 200))) || abertas[0]
+  if (!ins) return
+  ins.startedAt = ev.ts
+  broadcast(ev.project, 'instruction', ins)
+}
+
 // Aplica um evento ao estado da sessão; devolve a sessão.
 const ROLE_RE = /^[a-z_-]{1,20}$/
 const ROLE_SOURCES = ['declared', 'profile', 'table', 'heuristic', 'user']
@@ -418,7 +493,7 @@ function applyEvent(pr, ev) {
   if (!ev.session) return null
   let s = pr.sessions.get(ev.session)
   if (!s) {
-    s = { id: ev.session, project: ev.project, model: null, cwd: null, title: null, startedAt: ev.ts, lastTs: ev.ts, idle: false, stale: false, ended: false, context: null, agents: [], prompts: [] }
+    s = { id: ev.session, project: ev.project, model: null, cwd: null, title: titleOf(ev.project, ev.session) || null, startedAt: ev.ts, lastTs: ev.ts, idle: false, stale: false, ended: false, context: null, agents: [], prompts: [] }
     pr.sessions.set(ev.session, s)
   }
   const d = ev.data
@@ -432,7 +507,7 @@ function applyEvent(pr, ev) {
     case 'session.start':
       s.ended = false; s.idle = true; s.startedAt = ev.ts
       if (typeof d.cwd === 'string') s.cwd = clip(d.cwd, 400)
-      if (typeof d.title === 'string') s.title = clip(d.title, 120)
+      if (typeof d.title === 'string' && !titleOf(s.project, s.id)) s.title = clip(d.title, 120) // o nome do usuário (V1-86) vence o do host
       // V1-30 (#206): por onde a sessão compacta ('session' | 'command' | ''); ausente (plugin antigo) = desconhecido, a UI mantém o comportamento atual
       if (!sub && 'compactVia' in d) { if (d.compactVia === 'session' || d.compactVia === 'command' || d.compactVia === '') s.compactVia = d.compactVia; else delete d.compactVia }
       if (ctx(d.context) || ctx(d)) s.context = ctx(d.context) || ctx(d)
@@ -442,6 +517,7 @@ function applyEvent(pr, ev) {
     case 'session.end': s.ended = true; if (s._tools) s._tools.clear(); break
     case 'prompt':
       if (!sub) { s.idle = false; clearLeaderTools(s) }
+      if (!sub && d.source === 'instruction') marcarInstrucaoIniciada(pr, ev) // V1-88 (#319): a sessão abriu um turno com a instrução do escritório
       s.ended = false
       // O texto completo fica só no estado da sessão (os eventos levam só o resumo).
       if (!sub && typeof d.full === 'string' && d.full) {
@@ -459,6 +535,9 @@ function applyEvent(pr, ev) {
       }
       break
     case 'tool.end': if (s._tools && typeof d.callId === 'string') s._tools.delete((ev.agentId || '') + '|' + d.callId); break
+    // V1-88 (#319): "entregue ao plugin" (delivered) não prova que a sessão recebeu o prompt. O plugin confirma o $.prompt.submit (accepted) ou
+    // avisa a recusa (failed): a instrução volta à fila até INSTRUCAO_TENTATIVAS e então fica `failed`, visível ao usuário (reenviar).
+    case 'instruction.accepted': case 'instruction.failed': if (!sub) confirmarInstrucao(pr, ev); break
     case 'turn.end': if (!sub) { s.idle = true; clearLeaderTools(s); if (ctx(d.context) || ctx(d)) s.context = ctx(d.context) || ctx(d) } break
     case 'context': if (!sub && (ctx(d.context) || ctx(d))) s.context = ctx(d.context) || ctx(d); break
     case 'agent.start': {
@@ -526,6 +605,7 @@ function forgetSession(key, id) {
   const pr = projects.get(key)
   if (!pr || !pr.sessions.has(id)) return false
   pr.sessions.delete(id)
+  if (titleOf(key, id)) setSessionTitle(key, id, '')
   pr.events = pr.events.filter((e) => e.session !== id)
   for (const [qid, q] of pr.questions) if (q.session === id) pr.questions.delete(qid)
   broadcast(key, 'session', { session: { id, forgotten: true } })
@@ -1001,6 +1081,25 @@ async function route(req, res) {
     return send(res, 200, { ok: true, role: roleOf(key, id), session: publicSession(s) })
   }
 
+  // V1-86 (#317): nome da sessão no escritório. POST { project, title }; title vazio ou null limpa (volta ao padrão).
+  const tm = p.match(/^\/api\/sessions\/([^/]{1,80})\/title$/)
+  if (m === 'POST' && tm) {
+    let id; try { id = decodeURIComponent(tm[1]) } catch { return send(res, 400, { error: msg('sessao.id-invalido') }) }
+    const body = await readBody(req)
+    const key = url.searchParams.get('project') || (body && body.project)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return send(res, 400, { error: msg('geral.corpo-invalido') })
+    if (!validKey(key)) return send(res, 400, { error: msg('geral.project-invalido') })
+    const limpar = body.title === null || body.title === undefined
+    const t = limpar ? '' : cleanTitle(body.title)
+    if (t === null) return send(res, 400, { error: msg('sessao.titulo-invalido') })
+    const s = projects.has(key) ? projects.get(key).sessions.get(id) : null
+    if (!s) return send(res, 404, { error: msg('sessao.desconhecida') })
+    const title = setSessionTitle(key, id, t)
+    s.title = title || null
+    broadcastSession(key, s)
+    return send(res, 200, { ok: true, title: title || null, session: publicSession(s) })
+  }
+
   // H7 (#37): papéis fixados pelo usuário. PUT { key, role }: role null/'' remove a entrada.
   if (m === 'GET' && p === '/api/roles') return send(res, 200, { roles: profileRolesObj(), accepted: ACCEPTED_ROLES })
   if (m === 'PUT' && p === '/api/roles') {
@@ -1069,13 +1168,14 @@ async function route(req, res) {
     const env = childEnv(process.env, { effort: plan.effort }) // sem ANTHROPIC_API_KEY nem ANTHROPIC_AUTH_TOKEN (e sem CLAUDE_CODE_EFFORT_LEVEL se houve effort)
     const pedido = { ...(plan.model ? { modelRequested: plan.model } : {}), ...(plan.effort ? { effortRequested: plan.effort } : {}) }
     lastLaunch.set(b.project, now)
+    if (plan.name) { const t = cleanTitle(plan.name); if (t) setSessionTitle(b.project, plan.sessionId, t) } // V1-86: o nome do lançador já nasce como título (também em dry-run: é só um arquivo de nomes)
     if (LAUNCH_DRYRUN) {
       launched.set(plan.sessionId, { pid: DRYRUN_FAKE_PID, project: b.project, name: plan.name, at: now, ...pedido }) // PID falso: o kill em dry-run só calcula o comando
       return send(res, 200, { sessionId: plan.sessionId, pid: 0, dryRun: { file: plan.file, args: plan.args, cwd: plan.cwd, envHasApiKey: envHasApiVars(env), envHasEffortLevel: Object.keys(env).some((k) => k.toUpperCase() === 'CLAUDE_CODE_EFFORT_LEVEL'), ...pedido } })
     }
     const child = spawn(plan.file, plan.args, { cwd: plan.cwd, env, detached: true, windowsHide: false, windowsVerbatimArguments: true, stdio: 'ignore' })
     const spawned = await new Promise((resolve) => { child.once('spawn', () => resolve(null)); child.once('error', (e) => resolve(e)) })
-    if (spawned) { lastLaunch.delete(b.project); return send(res, 500, { error: msg('lancador.terminal-falhou', { detalhe: spawned.message }) }) }
+    if (spawned) { lastLaunch.delete(b.project); setSessionTitle(b.project, plan.sessionId, ''); return send(res, 500, { error: msg('lancador.terminal-falhou', { detalhe: spawned.message }) }) }
     child.unref()
     launched.set(plan.sessionId, { pid: child.pid, project: b.project, name: plan.name, at: now, ...pedido })
     return send(res, 200, { sessionId: plan.sessionId, pid: child.pid })

@@ -9,6 +9,16 @@ Cada versão é registrada nos dois idiomas: este arquivo e o `CHANGELOG.md`, em
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-12-21
+
+As sessões ganham nome no escritório, e uma resposta mandada pelo escritório não se perde mais sem aviso.
+
+### Adicionado
+- **Nome da sessão no personagem (V1-86, #317):** `/escritorio nome <nome>` (ou `/office name <name>`) dá nome à sessão no escritório, e o personagem, o painel e os avisos passam a mostrá-lo no lugar de "Líder xxxx". Sem nome, o comando mostra o atual, e `--limpar` volta ao padrão. Uma sessão aberta com nome em **Nova sessão** já nasce com ele, e o nome sobrevive ao reinício do servidor (fica em `session-titles.json`).
+
+### Corrigido
+- **Resposta pelo escritório perdida sem aviso (V1-88, #319):** às vezes uma resposta ou instrução mandada pelo escritório não chegava à sessão, e o personagem ficava no sofá sem nenhum aviso. Agora o plugin confirma que a sessão recebeu a mensagem, tenta de novo se ela for recusada e não deixa a busca de mensagens travar. Se a sessão ficar parada 15 s sem começar a trabalhar com ela, o painel da sessão mostra **⚠ Mensagem sem resposta da sessão** com o botão **Reenviar**.
+
 ## [1.1.0] - 2026-12-15
 
 O escritório agora também fala inglês: a interface, o plugin, o servidor local e a documentação, com o português mantido. Esta versão também corrige o líder que parecia dormir enquanto os sub-agentes ainda trabalhavam.
@@ -109,7 +119,8 @@ Primeira versão pública: o escritório 3D ligado às sessões reais do Claude 
 ### Segurança
 - **Revisão de segurança e privacidade (V1-6, #153):** o lançador `live-*.html`/`poc-*.html` do plugin passa a ser reescrito sem token 60 s depois de abrir o navegador, e a ativação limpa os que sobraram. Fora do Windows, a pasta de dados fica com `0700` e o token e os arquivos do Kanban com `0600`, inclusive quando já existiam. Novos `SECURITY.md` (relato pelo private vulnerability reporting) e `PRIVACIDADE.md`, ambos no pacote de distribuição, e o README recomenda o escopo mínimo do token do Kanban.
 
-[Não lançado]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.1.0...HEAD
+[Não lançado]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/victorciurlini/escritorio-agentes-marketplace/compare/v1.0.0...v1.0.1

@@ -19,6 +19,7 @@ Requires Claude Code 2.1.275 or newer and Node.js 18 or newer on your PATH (http
 | `/escritorio gp` (or `pm`) | Promotes again and clears the preference. |
 | `/escritorio po` | Opens the office and marks the session as PO (Product Owner), without touching the `lt` preference. |
 | `/escritorio link` | Only shows a one-time address (10 min) to open by hand, without opening the browser or promoting to PM. |
+| `/escritorio nome <name>` (or `/office name <name>`) | Names this session in the office (up to 60 characters): the character shows it instead of "Lead xxxx". Without a name it shows the current one; `--clear` removes it. It doesn't open the office or promote to PM, and the name survives a server restart. A session opened with a name in **New session** already starts with it. |
 | `/card <N>` | Links the session to board card N (`/card 0`, `/card none`, or `/card unlink` unlinks it). |
 
 On screen the badges say PM and TL. The arguments `gp` and `lt` are the Portuguese initials for Project Manager and Tech Lead; `pm` and `tl` are the English ones, and both spellings work. `/office` does the same as `/escritorio`. If you already have a command named `/office`, yours wins and only `/escritorio` is registered.

@@ -30,6 +30,7 @@ export const CATALOGO = Object.freeze({
   'sessao.id-invalido': 'sessionId inválido',
   'sessao.role-invalido': 'role deve ser \'manager\', \'po\' ou \'lead\'',
   'sessao.tabela-papeis-cheia': 'tabela de papéis cheia',
+  'sessao.titulo-invalido': 'title deve ser texto',
   'sessao.texto-vazio': 'text vazio',
   // ---- pergunta
   'pergunta.questions-lista': 'questions deve ser lista',

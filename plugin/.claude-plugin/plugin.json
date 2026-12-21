@@ -1,6 +1,6 @@
 {
   "name": "escritorio-agentes",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Office: a 3D workspace for your Claude Code agents. See what your sessions and subagents are doing, answer questions, approve permissions, and send instructions from your browser. Adds the /escritorio command (alias: /office).",
   "author": { "name": "victorciurlini" },
   "license": "MIT",

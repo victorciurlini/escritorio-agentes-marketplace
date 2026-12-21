@@ -29,7 +29,7 @@ claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace
 claude plugin install escritorio-agentes@escritorio-agentes
 ```
 
-To pin a version, use the tag: `claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace#v1.1.0`.
+To pin a version, use the tag: `claude plugin marketplace add victorciurlini/escritorio-agentes-marketplace#v1.2.0`.
 
 After installing, open a new Claude Code session (or run `/reload-plugins`).
 
